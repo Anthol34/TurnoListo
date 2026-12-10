@@ -1,4 +1,4 @@
-import {dailyPlan} from '../domain/planner.js';
+import {weeklyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
 import {roster,exportPng,staffing,sections} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
@@ -45,12 +45,12 @@ function week(){
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
  return `<div class="card"><div class="line"><h3>${t.sec}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}${!admin()&&!s.requests.some(r=>r.id===t.id)?button('leave','Pedir permiso',t.id,true):''}</div>`;
  }).join('')+(all.length?'':'<p>Sin turnos este día.</p>')+'</section>'+
- (admin()?'<section class="panel"><h2>Dotación del '+days[day].toLowerCase()+'</h2>'+staffing(s,day)+planPanel()+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
+ (admin()?'<section class="panel"><h2>Dotación del '+days[day].toLowerCase()+'</h2>'+staffing(s,day)+'</section><section class="panel"><h2>Armar semana completa</h2>'+planPanel()+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
 }
 function planPanel(){
- if(proposal===null)return '<div class="actions">'+button('draft','Proponer turnos para este día')+button('read','Actualizar', '',true)+'</div>';
- if(!proposal.length)return '<p role="status">No hay turnos adicionales que encajen en los huecos de este día con las reglas actuales.</p>'+button('read','Actualizar', '',true);
- return '<form id="plan" class="panel"><h3>Propuesta del '+days[day].toLowerCase()+'</h3><p>Marca los turnos que quieres asignar.</p>'+proposal.map((t,i)=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+i+'"><span>'+safe(name(t.p))+' · '+safe(t.sec)+'<br>'+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'<div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
+ if(proposal===null)return '<p class="muted">Genera los turnos faltantes de lunes a domingo según dotación, clases y jornadas.</p><div class="actions">'+button('draft','Proponer semana completa')+button('read','Actualizar', '',true)+'</div>';
+ if(!proposal.length)return '<p role="status">No hay turnos adicionales que encajen en los huecos de la semana con las reglas actuales.</p>'+button('read','Actualizar', '',true);
+ return '<form id="plan"><h3>Propuesta semanal ('+proposal.length+' turnos)</h3><p>Marca los turnos que quieres asignar.</p><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d].slice(0,3)+'</strong> · '+safe(name(t.p))+'<br>'+safe(t.sec)+' · '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
 }
 function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:hour(f.a.value),b:hour(f.b.value)};
@@ -90,12 +90,12 @@ app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove').catch(e=>flash(e.message));return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
- if(op==='draft'){b.disabled=true;b.textContent='Buscando turnos…';const current=day;requestAnimationFrame(()=>setTimeout(()=>{if(b.isConnected&&current===day){proposal=dailyPlan(data.state,sections(data.state),day);render();document.querySelector('#plan')?.scrollIntoView({block:'nearest'})}},0));return}
+ if(op==='draft'){b.disabled=true;b.textContent='Armando semana…';requestAnimationFrame(()=>setTimeout(()=>{if(b.isConnected){proposal=weeklyPlan(data.state,sections(data.state));render();document.querySelector('#plan')?.scrollIntoView({block:'nearest'})}},0));return}
  if(op==='discard'){proposal=null;render();return}
  if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
  if(op==='remove')return save('classes',{blocks:data.state.classes.filter((_,i)=>i!==Number(id))});
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
-app.onchange=e=>{if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){proposal=null;day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
+app.onchange=e=>{if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
  if(f.id==='plan'){const chosen=form.getAll('pick').map(i=>proposal[Number(i)]);if(!chosen.length)throw Error('Selecciona al menos un turno.');return save('plan',{expected:data.state,plan:chosen})}

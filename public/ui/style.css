@@ -428,13 +428,20 @@ summary {
   }
 }
 
+.plan-grid {
+  margin-top: 8px;
+}
+
 .plan-row {
   display: flex;
   align-items: center;
-  gap: .65rem;
-  padding: .4rem 0;
-  border-bottom: 1px solid #d7ddce;
+  gap: .55rem;
+  padding: 6px 8px;
+  border: 1px solid #d7ddce;
+  border-radius: 8px;
+  background: #fff;
   cursor: pointer;
+  font-size: .84rem;
 }
 
 .plan-row input {
