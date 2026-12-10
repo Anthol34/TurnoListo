@@ -72,3 +72,5 @@ end $$;
 
 revoke all on function public.tl_next_week(uuid,uuid) from public;
 grant execute on function public.tl_next_week(uuid,uuid) to anon,authenticated;
+notify pgrst, 'reload schema';
+
