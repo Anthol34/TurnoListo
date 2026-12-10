@@ -33,9 +33,9 @@ li {
 
 header,
 main {
-  max-width: 1080px;
+  max-width: 1580px;
   margin: auto;
-  padding: 18px clamp(14px, 3.5vw, 48px);
+  padding: 8px clamp(10px, 2.5vw, 36px);
 }
 
 header {
@@ -43,19 +43,22 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-block: 6px;
   border-bottom: 1px solid #d1d7c9;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  font-size: 24px;
-  letter-spacing: -1.5px;
+  font-size: 20px;
+  letter-spacing: -1.2px;
   font-weight: 800;
 }
 
 .brand img {
-  margin-right: 9px;
+  width: 28px;
+  height: 28px;
+  margin-right: 7px;
 }
 
 .brand span {
@@ -65,7 +68,7 @@ header {
 #identity,
 small,
 .muted {
-  font-size: .87rem;
+  font-size: .82rem;
   color: #54695f;
 }
 
@@ -74,30 +77,31 @@ nav,
 .line,
 .filters {
   display: flex;
-  gap: 9px;
+  gap: 6px;
   align-items: center;
   flex-wrap: wrap;
 }
 
 nav {
-  margin: 0 0 20px;
-  gap: 4px;
+  margin: 0 0 10px;
+  gap: 5px;
 }
 
 nav > a {
   align-self: center;
-  font-size: .85rem;
+  font-size: .82rem;
 }
 
 button,
 a.button {
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: #185548;
   color: #fff;
-  padding: 10px 14px;
+  padding: 7px 12px;
   cursor: pointer;
   font: inherit;
+  font-size: .88rem;
   font-weight: 600;
   text-decoration: none;
   display: inline-flex;
@@ -134,18 +138,20 @@ nav button[aria-current=true] {
 .hero {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 18px;
+  gap: 12px;
   align-items: center;
   background: #124942;
   color: #fff;
-  border-radius: 16px;
-  padding: clamp(18px, 3.5vw, 36px);
-  margin-bottom: 18px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
 }
 
 .hero p {
   color: #daebd6;
-  margin: 6px 0 0;
+  margin: 2px 0 0;
+  font-size: .86rem;
+  line-height: 1.32;
 }
 
 .hero small {
@@ -154,60 +160,68 @@ nav button[aria-current=true] {
 
 .ticket {
   border: 1px dashed #759988;
-  padding: 14px 20px;
-  border-radius: 10px;
-  line-height: 1.5;
+  padding: 6px 12px;
+  border-radius: 8px;
+  line-height: 1.4;
   color: #c9f69c;
+  font-size: .85rem;
   font-weight: 650;
 }
 
 .hero h1,
 h1 {
-  font-size: clamp(1.6rem, 4.5vw, 3.2rem);
-  letter-spacing: -.05em;
-  line-height: 1.06;
-  margin: 4px 0 10px;
+  font-size: clamp(1.25rem, 2.5vw, 1.8rem);
+  letter-spacing: -.045em;
+  line-height: 1.08;
+  margin: 2px 0;
 }
 
 h2 {
-  font-size: 1.3rem;
-  letter-spacing: -.035em;
-  margin: 0 0 12px;
+  font-size: 1.06rem;
+  letter-spacing: -.03em;
+  margin: 0 0 6px;
 }
 
 h3 {
   margin: 0;
-  font-size: 1.04rem;
+  font-size: .94rem;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+
+.grid > .card {
+  margin: 0;
 }
 
 .card,
 form.panel,
 .panel {
-  padding: 18px;
+  padding: 10px 12px;
   border: 1px solid #d7ddce;
   background: #fffef8;
-  border-radius: 14px;
-  margin: 0 0 12px;
+  border-radius: 10px;
+  margin: 0 0 8px;
 }
 
 .card p,
 .panel p {
-  line-height: 1.45;
+  margin: 3px 0;
+  font-size: .88rem;
+  line-height: 1.35;
 }
 
 .pill {
-  font-size: .77rem;
+  font-size: .72rem;
   background: #e3ecd4;
   border-radius: 99px;
-  padding: 4px 10px;
+  padding: 2px 8px;
   display: inline-block;
   color: #37593f;
+  white-space: nowrap;
 }
 
 .warm {
@@ -220,43 +234,47 @@ form.panel,
 }
 
 .slot {
-  font-size: 1.25rem;
+  font-size: 1rem;
   font-weight: 700;
-  letter-spacing: -.035em;
+  letter-spacing: -.03em;
+  margin-top: 2px;
 }
 
 .actions {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
 }
 
 select,
 input {
   font: inherit;
+  font-size: .88rem;
   background: #fff;
   border: 1px solid #aebbad;
-  padding: 8px 9px;
-  border-radius: 7px;
+  padding: 5px 8px;
+  border-radius: 6px;
   max-width: 100%;
   color: #173b33;
 }
 
 label {
   display: grid;
-  gap: 4px;
-  font-size: .9rem;
+  gap: 3px;
+  font-size: .85rem;
 }
 
 .filters {
-  margin: 12px 0;
+  margin: 6px 0;
+  align-items: end;
 }
 
 .row {
   border-top: 1px solid #dfe4d6;
-  padding: 10px 0;
+  padding: 5px 0;
+  font-size: .88rem;
 }
 
 .side {
-  margin-top: 14px;
+  margin-top: 8px;
 }
 
 #notice:not(:empty) {
@@ -266,11 +284,12 @@ label {
   transform: translateX(-50%);
   background: #202f29;
   color: white;
-  padding: 11px 16px;
-  border-radius: 9px;
+  padding: 9px 14px;
+  border-radius: 8px;
   max-width: 92vw;
   width: max-content;
-  z-index: 2;
+  font-size: .88rem;
+  z-index: 4;
   pointer-events: none;
 }
 
@@ -290,14 +309,15 @@ a {
 summary {
   cursor: pointer;
   font-weight: 650;
+  font-size: .92rem;
 }
 
 .meter {
-  height: 6px;
+  height: 5px;
   background: #e3e8dc;
   border-radius: 4px;
   overflow: hidden;
-  margin: 8px 0;
+  margin: 6px 0;
 }
 
 .meter i {
@@ -311,21 +331,35 @@ summary {
 }
 
 .scrollgrid {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: calc(100dvh - 185px);
 }
 
 .scrollgrid table {
   border-collapse: collapse;
-  min-width: 960px;
+  min-width: 640px;
   width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 .scrollgrid td,
 .scrollgrid th {
-  padding: 9px 6px;
+  padding: 3px 5px;
   border: 1px solid #aebfbd;
-  font-size: .89rem;
+  font-size: .78rem;
+  line-height: 1.15;
   text-align: center;
+}
+
+.scrollgrid td {
+  white-space: nowrap;
+}
+
+.scrollgrid thead th {
+  position: sticky;
+  top: 0;
+  background: #d7e5de;
+  z-index: 2;
 }
 
 .scrollgrid th:first-child {
@@ -333,10 +367,18 @@ summary {
   left: 0;
   background: #edf2e7;
   text-align: left;
+  z-index: 1;
+}
+
+.scrollgrid thead th:first-child {
+  z-index: 3;
 }
 
 .scrollgrid .group {
   background: #bbd9cb !important;
+  letter-spacing: .04em;
+  text-align: left;
+  padding: 3px 6px;
 }
 
 .work {
@@ -350,9 +392,10 @@ summary {
 .panel fieldset {
   border: 1px solid #c0cec3;
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin: 12px 0;
+  margin: 8px 0;
+  padding: 6px 10px;
 }
 
 .panel fieldset label {
@@ -388,15 +431,15 @@ summary {
 .plan-row {
   display: flex;
   align-items: center;
-  gap: .8rem;
-  padding: .55rem 0;
+  gap: .65rem;
+  padding: .4rem 0;
   border-bottom: 1px solid #d7ddce;
   cursor: pointer;
 }
 
 .plan-row input {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .roster-tools,
@@ -409,7 +452,8 @@ summary {
 
 .roster-tools {
   justify-content: space-between;
-  margin: 6px 0;
+  margin: 4px 0 6px;
+  font-size: .84rem;
   color: #52655a;
 }
 
@@ -421,11 +465,12 @@ summary {
 }
 
 .person-row {
-  padding: 7px 12px;
+  padding: 5px 10px;
   display: grid;
   align-items: center;
   grid-template-columns: 1fr 1.4fr .8fr 1.1fr .85fr auto;
-  gap: 10px;
+  gap: 8px;
+  font-size: .86rem;
 }
 
 .person-row + .person-row {
@@ -436,10 +481,16 @@ summary {
   background: #f3f6ed;
 }
 
+.person-row button,
+.person-row .button {
+  padding: 5px 10px;
+  font-size: .82rem;
+}
+
 #team-edit > .panel {
   border: 0;
   margin: 0;
-  padding: 10px 0 0;
+  padding: 8px 0 0;
 }
 
 @media (pointer: coarse) {
@@ -454,40 +505,40 @@ summary {
 @media (max-width: 600px) {
   header,
   main {
-    padding: 8px max(10px, env(safe-area-inset-left, 0px)) 10px max(10px, env(safe-area-inset-right, 0px));
+    padding: 6px max(8px, env(safe-area-inset-left, 0px)) 8px max(8px, env(safe-area-inset-right, 0px));
   }
 
   main {
-    padding-bottom: 18px;
+    padding-bottom: 16px;
   }
 
   .brand {
-    font-size: 19px;
+    font-size: 18px;
     letter-spacing: -1px;
   }
 
   .brand img {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     margin-right: 6px;
   }
 
   #identity,
   small,
   .muted {
-    font-size: .8rem;
+    font-size: .78rem;
   }
 
   nav {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
-    margin: 0 0 10px;
+    margin: 0 0 8px;
   }
 
   nav button {
-    padding: 6px 4px;
-    font-size: .8rem;
+    padding: 5px 4px;
+    font-size: .78rem;
     min-block-size: 44px;
     overflow-wrap: anywhere;
   }
@@ -499,86 +550,32 @@ summary {
     min-block-size: 44px;
   }
 
-  button,
-  a.button {
-    padding: 8px 11px;
-    font-size: .88rem;
-  }
-
   .hero {
     grid-template-columns: 1fr;
-    gap: 4px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    margin-bottom: 10px;
-  }
-
-  .hero h1,
-  h1 {
-    font-size: clamp(1.3rem, 4.5vw, 1.75rem);
-    margin: 2px 0 3px;
-  }
-
-  .hero p {
-    font-size: .84rem;
-    margin: 0;
-    line-height: 1.32;
+    gap: 3px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
   }
 
   .ticket {
     display: none;
   }
 
-  h2 {
-    font-size: 1.08rem;
-    margin: 0 0 6px;
-  }
-
-  h3 {
-    font-size: .95rem;
+  .side.grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    gap: 6px;
   }
 
   .card,
   .panel,
   form.panel {
-    padding: 10px 12px;
-    border-radius: 10px;
-    margin: 0 0 8px;
-  }
-
-  .card p,
-  .panel p {
-    margin: 4px 0;
-    font-size: .88rem;
-    line-height: 1.35;
-  }
-
-  .grid {
-    gap: 8px;
-  }
-
-  .side {
-    margin-top: 8px;
+    padding: 8px 10px;
+    margin: 0 0 6px;
   }
 
   .line {
     align-items: center;
-    gap: 6px;
-  }
-
-  .slot {
-    font-size: 1.05rem;
-    margin-top: 2px;
-  }
-
-  .pill {
-    font-size: .73rem;
-    padding: 3px 8px;
-  }
-
-  .actions {
-    margin: 8px 0 0;
-    gap: 6px;
+    gap: 4px;
   }
 
   .actions > * {
@@ -587,55 +584,42 @@ summary {
 
   .actions > button,
   .actions > a.button {
-    flex: 1 1 8.5rem;
+    flex: 1 1 8rem;
     text-align: center;
-  }
-
-  .filters {
-    margin: 8px 0;
-    gap: 6px;
-    align-items: end;
   }
 
   .filters label {
     min-width: 0;
-    flex: 1 1 8rem;
+    flex: 1 1 7.5rem;
   }
 
   .filters input,
   .filters select {
     width: 100%;
-    padding: 6px 8px;
   }
 
-  .row {
-    padding: 7px 0;
-    font-size: .88rem;
-  }
-
-  .roster-tools {
-    font-size: .84rem;
-    margin: 4px 0 6px;
+  .scrollgrid {
+    max-height: calc(100dvh - 165px);
   }
 
   .scrollgrid table {
-    min-width: 720px;
+    min-width: 560px;
   }
 
   .scrollgrid td,
   .scrollgrid th {
-    padding: 4px 5px;
-    font-size: .78rem;
-    line-height: 1.18;
+    padding: 3px 4px;
+    font-size: .73rem;
+    line-height: 1.12;
   }
 }
 
 @media (max-width: 899px) {
   .person-row {
     grid-template-columns: 1fr 1fr;
-    gap: 4px 8px;
-    padding: 9px 10px;
-    font-size: .87rem;
+    gap: 3px 8px;
+    padding: 7px 9px;
+    font-size: .82rem;
   }
 
   .person-row > div {
@@ -650,131 +634,5 @@ summary {
     margin: 0;
     flex: 1 1 auto;
     text-align: center;
-  }
-}
-
-@media (min-width: 900px) {
-  header,
-  main {
-    max-width: 1580px;
-    padding: 10px clamp(18px, 2.8vw, 48px);
-  }
-
-  header {
-    padding-block: 6px;
-  }
-
-  .brand {
-    font-size: 21px;
-  }
-
-  .brand img {
-    height: 31px;
-    width: 31px;
-  }
-
-  nav {
-    margin: 0 0 10px;
-    gap: 6px;
-  }
-
-  nav button,
-  .actions button,
-  .person-row button,
-  .person-row .button {
-    padding: 6px 12px;
-    font-size: .88rem;
-  }
-
-  .hero {
-    padding: 12px 19px;
-    border-radius: 10px;
-    margin-bottom: 10px;
-  }
-
-  .hero h1 {
-    font-size: 1.85rem;
-    margin: 3px 0;
-  }
-
-  .hero p {
-    margin: 0;
-    font-size: .9rem;
-  }
-
-  .ticket {
-    padding: 6px 13px;
-  }
-
-  .panel,
-  .card,
-  form.panel {
-    padding: 12px 15px;
-    margin: 0 0 8px;
-  }
-
-  .panel h2,
-  .card h2 {
-    margin-bottom: 6px;
-    font-size: 1.1rem;
-  }
-
-  .grid {
-    gap: 8px;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  }
-
-  .side.grid {
-    margin-top: 8px;
-  }
-
-  .card p,
-  .panel p {
-    margin: 5px 0;
-  }
-
-  .slot {
-    font-size: 1.05rem;
-  }
-
-  .actions,
-  .filters {
-    margin: 6px 0;
-  }
-
-  .row {
-    padding: 5px 0;
-  }
-
-  input,
-  select {
-    padding: 5px 8px;
-  }
-
-  .scrollgrid {
-    max-height: calc(100dvh - 215px);
-    overflow: auto;
-  }
-
-  .scrollgrid th,
-  .scrollgrid td {
-    padding: 3px 6px;
-    line-height: 1.18;
-    font-size: .84rem;
-  }
-
-  .scrollgrid thead th {
-    position: sticky;
-    top: 0;
-    background: #d7e5de;
-    z-index: 2;
-  }
-
-  .scrollgrid thead th:first-child {
-    z-index: 3;
-  }
-
-  .scrollgrid .group {
-    letter-spacing: .04em;
   }
 }

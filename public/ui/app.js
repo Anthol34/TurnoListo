@@ -24,6 +24,7 @@ function coverage(){
  const s=data.state,active=s.requests.filter(r=>['open','offered'].includes(r.state));
  return title('Coberturas','Encuentra quién puede cubrir el turno y confirma el cambio con esa persona.',active.length+' pendientes')+
  (s.requests.length?'':'<div class="panel">Sin solicitudes. Abre tu semana para pedir un permiso.</div>')+
+ '<section class="grid">'+
  [...s.requests].sort((a,b)=>['open','offered','accepted','denied'].indexOf(a.state)-['open','offered','accepted','denied'].indexOf(b.state)).map(r=>{
  const t=s.shifts.find(x=>x.id===r.id),open=r.state==='open',offered=r.state==='offered';
  const choices=admin()?candidates(s,t,r):[];
@@ -35,7 +36,7 @@ function coverage(){
  }else if(offered&&r.to===data.role)body=button('accept','Acepto cubrirlo',t.id)+' '+button('decline','Rechazar oferta',t.id,true);
  const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
  return `<article class="card"><div class="line"><h2>${safe(name(r.owner))} pide permiso</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p>${safe(t.sec)} · ${t.b-t.a} horas${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
- }).join('')+button('read','Actualizar', '',true);
+ }).join('')+'</section>'+button('read','Actualizar', '',true);
 }
 function week(){
  const s=data.state, all=s.shifts.filter(t=>t.d===day&&(admin()||t.p===data.role)).sort((a,b)=>a.a-b.a);
