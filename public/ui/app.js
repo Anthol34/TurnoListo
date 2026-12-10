@@ -92,8 +92,16 @@ function openShiftModal(pid,d){
  const r=s.rules[p.contract],skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
  const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>x.a-y.a);
- const defaultA=12,defaultB=12+(r.lengths[0]||8);
- modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${p.contract==='FT'?'Tiempo completo':'Medio tiempo'} · Duración permitida: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${dayShifts.length?`<p class="muted">Turnos hoy: ${dayShifts.map(t=>`${clock(t.a)}–${clock(t.b)} (${safe(t.sec)})`).join(', ')}</p>`:''}${dayClasses.length?`<p class="danger">Clases hoy: ${dayClasses.map(c=>`${clock(c.a)}–${clock(c.b)}`).join(', ')}</p>`:''}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),skills[0])}</select></label><label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label>Salida<select name="b">${opts(halfHours(6.5,24),Math.min(24,defaultB))}</select></label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">Asignar turno</button><button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
+ const dur0=r.lengths[0]||8;
+ let defaultA=12;
+ if(dayShifts.length||dayClasses.length){
+  for(let h=7;h<=24-dur0;h+=0.5){
+   const probe={d,a:h,b:h+dur0};
+   if(![...dayShifts,...dayClasses].some(x=>overlaps(x,probe))){defaultA=h;break}
+  }
+ }
+ const defaultB=Math.min(24,defaultA+dur0);
+ modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${p.contract==='FT'?'Tiempo completo':'Medio tiempo'} · Duración permitida: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${dayShifts.length?`<p class="muted">Turnos hoy: ${dayShifts.map(t=>`${clock(t.a)}–${clock(t.b)} (${safe(t.sec)})`).join(', ')}</p>`:''}${dayClasses.length?`<p class="danger">Clases hoy: ${dayClasses.map(c=>`${clock(c.a)}–${clock(c.b)}`).join(', ')}</p>`:''}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),skills[0])}</select></label><label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">Asignar turno</button><button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
  const form=modal.querySelector('#modal-assign'),status=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]');
  function validate(){
   const a=Number(form.a.value),b=Number(form.b.value),dur=b-a,sec=form.section.value;
@@ -101,9 +109,9 @@ function openShiftModal(pid,d){
   let err='';
   if(dur<=0)err='La hora de salida debe ser posterior a la entrada.';
   else if(!r.lengths.includes(dur))err=`Duración: ${dur} h · ${p.contract==='FT'?'Tiempo completo requiere':'Medio tiempo requiere'} ${r.lengths.join(', ')} h.`;
+  else if(hours(s,pid)+dur>r.maxH)err=`Supera el máximo semanal (${hours(s,pid)+dur}/${r.maxH} h).`;
   else if(dayClasses.some(c=>overlaps(c,cand)))err='Choca con horario de clases.';
   else if(dayShifts.some(t=>overlaps(t,cand)))err='Choca con otro turno del día.';
-  else if(hours(s,pid)+dur>r.maxH)err=`Supera el máximo semanal (${hours(s,pid)+dur}/${r.maxH} h).`;
   else if(new Set([...s.shifts.filter(t=>t.p===pid),cand].map(t=>t.d)).size>r.maxD)err=`Supera el máximo de días (${r.maxD}).`;
   status.textContent=err||`Duración: ${dur} h · Válido`;
   status.className=err?'danger':'muted';
