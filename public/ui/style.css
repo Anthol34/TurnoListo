@@ -404,6 +404,24 @@ dialog p {
   font-size: .86rem;
 }
 
+.modal-shifts {
+  margin: 6px 0;
+}
+
+.modal-shifts .actions {
+  margin: 0;
+}
+
+.modal-shifts button {
+  padding: 4px 8px;
+  font-size: .78rem;
+}
+
+#week-switch {
+  padding: 6px 8px;
+  font-size: .84rem;
+}
+
 .scrollgrid thead th {
   position: sticky;
   top: 0;
