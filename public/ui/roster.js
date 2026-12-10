@@ -18,7 +18,7 @@ export function roster(s){
  const rows=gridRows(s),head=days.map((d,i)=>d.slice(0,3)+' '+String(i+7).padStart(2,'0'));
  return '<section class="panel"><div class="line"><h2>Nómina semanal</h2><button data-op="png">Descargar PNG</button></div><p>7–13 diciembre 2026 · Desliza para ver toda la semana.</p><div class="scrollgrid"><table><thead><tr><th>Empleado</th>'+head.map(d=>'<th>'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>r.area?'<tr><th class="group" colspan="8">'+esc(r.area)+'</th></tr>':'<tr><th>'+esc(r.name)+'</th>'+r.cells.map(c=>'<td class="'+(c.length?'work':'off')+'">'+(c.map(esc).join('<br>')||'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
 }
-export function exportPng(s){
+export async function exportPng(s){
  const rows=gridRows(s),cell=188,left=240,width=left+7*cell;
  const height=r=>r.area?34:Math.max(42,12+20*Math.max(...r.cells.map(c=>c.length)));
  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=106+rows.reduce((n,r)=>n+height(r),0)+36;
@@ -27,7 +27,7 @@ export function exportPng(s){
  c.fillStyle='#afbec4';c.fillRect(0,0,width,canvas.height);box(0,0,width,64,'#124942','TurnoListo   /   Horario del 7 al 13 de diciembre de 2026','#fff',true);
  box(0,64,left,42,'#d2dee3','NÓMINA');days.forEach((d,i)=>box(left+i*cell,64,cell,42,'#d2dee3',d+' '+(7+i),'#173c39',true));
  let y=106;for(const r of rows){const h=height(r);if(r.area)box(0,y,width,h,'#a6c9be',r.area.toUpperCase(),'#103e34',true);else{box(0,y,left,h,'#f3f5ed',r.name,'#173c39',true);r.cells.forEach((list,i)=>{const x=left+i*cell;box(x,y,cell,h,list.length?'#fffcec':'#ccd6e1',list.length?'':'—');list.forEach((v,j)=>{c.fillStyle='#173c39';c.fillText(v,x+8,y+h/2+(j-(list.length-1)/2)*20,cell-16)})})}y+=h}
- box(0,y,width,36,'#edf1e7','—  Sin turno asignado');canvas.toBlob(blob=>{if(!blob)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='TurnoListo-2026-12-07.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)},'image/png');
+ box(0,y,width,36,'#edf1e7','—  Sin turno asignado');const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('No se pudo generar el PNG.');const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='TurnoListo-2026-12-07.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
 }
 export function staffing(s,day){
  return sections(s).filter(z=>z.days.includes(day)).map(z=>{

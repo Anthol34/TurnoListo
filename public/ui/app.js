@@ -1,3 +1,4 @@
+import {dailyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
 import {roster,exportPng,staffing,sections} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
@@ -5,6 +6,7 @@ import {days,stations,clock,hour,hours,candidates,overlaps,parseClasses} from '.
 import {openRoom,action,workerLink} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice');
+let proposal=null;
 let sectionId='',employeeId='';
 let data,tab='Coberturas',day=4,busy=false,timer;
 const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
@@ -13,7 +15,7 @@ const person=id=>data.state.people.find(p=>p.id===id);
 const name=id=>person(id)?.name||'';
 const admin=()=>data.role==='admin';
 const badge=(s,w=false)=>`<span class="pill ${w?'warm':''}">${safe(s)}</span>`;
-const button=(op,label,id='',soft=false)=>`<button data-op="${op}" data-id="${safe(id)}" class="${soft?'soft':''}">${label}</button>`;
+const button=(op,label,id='',soft=false)=>`<button type="button" data-op="${op}" data-id="${safe(id)}" class="${soft?'soft':''}">${label}</button>`;
 const personal=(id,label)=>`<a class="button soft" target="_blank" rel="noopener noreferrer" href="${safe(workerLink(data.links[id]))}">${label} ↗</a>`;
 const slot=t=>`${days[t.d]} · ${clock(t.a)}–${clock(t.b)}`;
 function flash(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',6500)}
@@ -22,7 +24,7 @@ function coverage(){
  const s=data.state,active=s.requests.filter(r=>['open','offered'].includes(r.state));
  return title('Coberturas','Encuentra quién puede cubrir el turno y confirma el cambio con esa persona.',active.length+' pendientes')+
  (s.requests.length?'':'<div class="panel">Sin solicitudes. Abre tu semana para pedir un permiso.</div>')+
- s.requests.map(r=>{
+ [...s.requests].sort((a,b)=>['open','offered','accepted','denied'].indexOf(a.state)-['open','offered','accepted','denied'].indexOf(b.state)).map(r=>{
  const t=s.shifts.find(x=>x.id===r.id),open=r.state==='open',offered=r.state==='offered';
  const choices=admin()?candidates(s,t,r):[];
  let body='';
@@ -42,7 +44,12 @@ function week(){
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
  return `<div class="card"><div class="line"><h3>${t.sec}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}${!admin()&&!s.requests.some(r=>r.id===t.id)?button('leave','Pedir permiso',t.id,true):''}</div>`;
  }).join('')+(all.length?'':'<p>Sin turnos este día.</p>')+'</section>'+
- (admin()?'<section class="panel"><h2>Dotación del '+days[day].toLowerCase()+'</h2>'+staffing(s,day)+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
+ (admin()?'<section class="panel"><h2>Dotación del '+days[day].toLowerCase()+'</h2>'+staffing(s,day)+planPanel()+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
+}
+function planPanel(){
+ if(proposal===null)return '<div class="actions">'+button('draft','Proponer turnos para este día')+button('read','Actualizar', '',true)+'</div>';
+ if(!proposal.length)return '<p role="status">No hay turnos adicionales que encajen en los huecos de este día con las reglas actuales.</p>'+button('read','Actualizar', '',true);
+ return '<form id="plan" class="panel"><h3>Propuesta del '+days[day].toLowerCase()+'</h3><p>Marca los turnos que quieres asignar.</p>'+proposal.map((t,i)=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+i+'"><span>'+safe(name(t.p))+' · '+safe(t.sec)+'<br>'+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'<div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
 }
 function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:hour(f.a.value),b:hour(f.b.value)};
@@ -52,7 +59,7 @@ function team(){const s=data.state;
  return title('Equipo','Horas y días asignados frente al contrato semanal.',s.people.length+' personas')+'<div class="grid">'+s.people.map(p=>{
  const rule=s.rules[p.contract],h=hours(s,p.id),work=s.shifts.filter(t=>t.p===p.id),d=new Set(work.map(x=>x.d)).size;
  const ok=h>=rule.minH&&h<=rule.maxH&&d>=rule.minD&&d<=rule.maxD&&work.every(x=>rule.lengths.includes(x.b-x.a));
- return `<article class="card"><div class="line"><h3>${safe(p.name)}</h3>${badge(ok?'En rango':'Revisar semana',!ok)}</div><p>${safe(p.skills.join(' · '))}</p><strong>${h} h</strong> / ${rule.maxH} h · ${d} días<div class="meter"><i style="width:${Math.min(100,100*h/rule.maxH)}%"></i></div><p class="muted">${p.contract==='PT'?'Medio tiempo':'Tiempo completo'} · ${rule.minD}–${rule.maxD} días</p>${personal(p.id,'Abrir vista personal')}</article>`
+ return `<article class="card"><div class="line"><h3>${safe(p.name)}</h3>${badge(ok?'En rango':'Revisar semana',!ok)}</div><p>${safe(p.skills.join(' · '))}</p><strong>${h} h</strong> / ${rule.maxH} h · ${d} días<div class="meter"><i style="width:${Math.min(100,100*h/rule.maxH)}%"></i></div><p class="muted">${p.contract==='PT'?'Medio tiempo':'Tiempo completo'} · ${rule.minD}–${rule.maxD} días</p><div class="actions">${button('edit-person','Editar empleado',p.id,true)}${personal(p.id,'Abrir vista personal')}</div></article>`
  }).join('')+'</div><p class="muted">En esta demo cada enlace personal permite actuar como ese trabajador.</p>'}
 function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+Object.entries(data.state.rules).map(([key,r])=>
  `<form class="panel" data-rule="${key}"><h2>${key==='PT'?'Medio tiempo':'Tiempo completo'}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
@@ -63,16 +70,29 @@ function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{N�
  document.querySelector('#identity').textContent=admin()?'Encargado · Demo':name(data.role);
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+'</nav>'+screens[tab]();suggestShift();
 }
-async function save(op,args={}){if(busy)return;busy=true;app.inert=true;try{data=await action(op,args);render();flash(op==='read'?'Semana actualizada':'Cambio guardado')}catch(e){flash(e.message)}finally{busy=false;app.inert=false}}
+async function save(op,args={}){
+ if(busy)return;busy=true;
+ const trigger=document.activeElement?.closest('button'),old=trigger?.textContent;
+ const label=({read:'Actualizando la semana…',plan:'Asignando turnos…',offer:'Enviando propuesta…',classes:'Guardando horario…'})[op]||'Guardando cambios…';
+ clearTimeout(timer);notice.textContent=label;notice.classList.add('pending');app.setAttribute('aria-busy','true');app.inert=true;
+ if(trigger){trigger.textContent=label;trigger.disabled=true}
+ try{data=await action(op,args);proposal=null;render();flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):'Cambio guardado')}
+ catch(e){flash(e.message);if(op==='plan'){proposal=null;render()}}
+ finally{busy=false;app.inert=false;app.removeAttribute('aria-busy');notice.classList.remove('pending');if(trigger?.isConnected){trigger.textContent=old;trigger.disabled=false}}
+}
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove').catch(e=>flash(e.message));return}
- if(b.dataset.tab){tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
- if(op==='png')return exportPng(data.state);
+ if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+ if(op==='edit-person'){employeeId=id;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
+ if(op==='draft'){b.disabled=true;b.textContent='Buscando turnos…';const current=day;requestAnimationFrame(()=>setTimeout(()=>{if(b.isConnected&&current===day){proposal=dailyPlan(data.state,sections(data.state),day);render();document.querySelector('#plan')?.scrollIntoView({block:'nearest'})}},0));return}
+ if(op==='discard'){proposal=null;render();return}
+ if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
  if(op==='remove')return save('classes',{blocks:data.state.classes.filter((_,i)=>i!==Number(id))});
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
-app.onchange=e=>{if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
+app.onchange=e=>{if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){proposal=null;day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
+ if(f.id==='plan'){const chosen=form.getAll('pick').map(i=>proposal[Number(i)]);if(!chosen.length)throw Error('Selecciona al menos un turno.');return save('plan',{expected:data.state,plan:chosen})}
  if(f.id==='scan-review'){
  const blocks=[...f.querySelectorAll('.filters')].filter(r=>r.querySelector('[name=use]').checked).map(r=>({d:Number(r.querySelector('select').value),a:hour(r.querySelector('[name=a]').value),b:hour(r.querySelector('[name=b]').value)}));
  if(!blocks.length||blocks.some(b=>b.b<=b.a))throw Error('Selecciona franjas con el fin posterior al inicio.');
@@ -85,11 +105,5 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='assign')return save('assign',{...fields,d:day,a:hour(fields.a),b:hour(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
-async function init(){try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
+async function init(){app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
 init();
-
-
-
-
-
-

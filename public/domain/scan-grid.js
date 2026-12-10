@@ -72,15 +72,21 @@ let loading;
 function engine(){
  if(!loading)loading=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/vendor/ocr/tesseract.min.js';s.onload=resolve;s.onerror=()=>{loading=null;reject(Error('No se pudo cargar el lector. Inténtalo otra vez.'))};document.head.append(s)});return loading;
 }
-export async function scanGrid(image){
+export async function scanGrid(image,report=()=>{}){
+ let worker,timer,stopped=false;
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('El lector tardó demasiado. Puedes volver a escanear la captura guardada.')),90000)});
+ try{return await Promise.race([run(),timeout])}finally{stopped=true;clearTimeout(timer);if(worker)await worker.terminate()}
+ async function run(){
+ report('Detectando la cuadrícula…');
  await image.decode();const scale=Math.min(1,1800/Math.max(image.naturalWidth,image.naturalHeight));
  const c=document.createElement('canvas');c.width=Math.round(image.naturalWidth*scale);c.height=Math.round(image.naturalHeight*scale);c.getContext('2d').drawImage(image,0,0,c.width,c.height);
  const grid=readGrid(c),{x,y,header}=grid;
- await engine();const worker=await window.Tesseract.createWorker('eng',1,{workerPath:'/vendor/ocr/worker.min.js',corePath:location.origin+'/vendor/ocr/tesseract-core-lstm.wasm.js',langPath:location.origin+'/vendor/ocr'});
- try{await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789:-.'});
+ report('Cargando el lector en tu dispositivo…');await engine();if(stopped)return;
+ const loaded=await window.Tesseract.createWorker('eng',1,{workerPath:'/vendor/ocr/worker.min.js',corePath:location.origin+'/vendor/ocr/tesseract-core-lstm.wasm.js',langPath:location.origin+'/vendor/ocr',logger:m=>{if(!stopped&&m.status==='loading language traineddata')report('Cargando los datos del lector · '+Math.round(m.progress*100)+' %')}});
+ if(stopped){await loaded.terminate();return}worker=loaded;report('Reconociendo las horas…');await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789:-.'});
  const times=axisTimes(await labels(worker,c,y.slice(1).map((b,i)=>[x[0]+3,y[i]+3,x[1]-x[0]-6,b-y[i]-6])));
- await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzáéíóúÁÉÍÓÚ'});
+ report('Leyendo los días de la semana…');await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzáéíóúÁÉÍÓÚ'});
  const first=axisDays(await labels(worker,c,x.slice(2).map((b,i)=>[x[i+1]+3,header+2,b-x[i+1]-6,y[0]-header-4])));
  const blocks=filledBlocks(grid,first,times);if(!blocks.length)fail('No se detectaron clases legibles. Conserva tus franjas o prueba otra captura.');return blocks;
- }finally{await worker.terminate()}
+ }
 }
