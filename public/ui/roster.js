@@ -1,0 +1,39 @@
+import {days,clock} from '../domain/week.js';
+const defaults=[{"name":"Cajeros","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Barreros","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Cocina","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Apoyo","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Heladores","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Anfitriones","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]}];
+export const sections=s=>s.sections||defaults;
+export const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function gridRows(s){
+ const rows=[];
+ for(const area of sections(s)){
+ const people=s.people.filter(p=>p.skills[0]===area.name);
+ if(!people.length)continue;
+ rows.push({area:area.name});
+ for(const p of people){
+ const cells=days.map((_,d)=>s.shifts.filter(t=>t.d===d&&t.p===p.id).sort((x,y)=>x.a-y.a).map(t=>clock(t.a)+'–'+clock(t.b)+(t.sec!==area.name?' · '+t.sec:'')));
+ rows.push({name:p.name,cells});
+ }}
+ return rows;
+}
+export function roster(s){
+ const rows=gridRows(s),head=days.map((d,i)=>d.slice(0,3)+' '+String(i+7).padStart(2,'0'));
+ return '<section class="panel"><div class="line"><h2>Nómina semanal</h2><button data-op="png">Descargar PNG</button></div><p>7–13 diciembre 2026 · Desliza para ver toda la semana.</p><div class="scrollgrid"><table><thead><tr><th>Empleado</th>'+head.map(d=>'<th>'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>r.area?'<tr><th class="group" colspan="8">'+esc(r.area)+'</th></tr>':'<tr><th>'+esc(r.name)+'</th>'+r.cells.map(c=>'<td class="'+(c.length?'work':'off')+'">'+(c.map(esc).join('<br>')||'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
+}
+export function exportPng(s){
+ const rows=gridRows(s),cell=188,left=240,width=left+7*cell;
+ const height=r=>r.area?34:Math.max(42,12+20*Math.max(...r.cells.map(c=>c.length)));
+ const canvas=document.createElement('canvas');canvas.width=width;canvas.height=106+rows.reduce((n,r)=>n+height(r),0)+36;
+ const c=canvas.getContext('2d');c.textBaseline='middle';
+ function box(x,y,w,h,bg,txt,color='#173c39',bold=false){c.fillStyle=bg;c.fillRect(x,y,w-1,h-1);c.fillStyle=color;c.font=(bold?'bold ':'')+'16px system-ui';c.fillText(txt,x+8,y+h/2,w-16)}
+ c.fillStyle='#afbec4';c.fillRect(0,0,width,canvas.height);box(0,0,width,64,'#124942','TurnoListo   /   Horario del 7 al 13 de diciembre de 2026','#fff',true);
+ box(0,64,left,42,'#d2dee3','NÓMINA');days.forEach((d,i)=>box(left+i*cell,64,cell,42,'#d2dee3',d+' '+(7+i),'#173c39',true));
+ let y=106;for(const r of rows){const h=height(r);if(r.area)box(0,y,width,h,'#a6c9be',r.area.toUpperCase(),'#103e34',true);else{box(0,y,left,h,'#f3f5ed',r.name,'#173c39',true);r.cells.forEach((list,i)=>{const x=left+i*cell;box(x,y,cell,h,list.length?'#fffcec':'#ccd6e1',list.length?'':'—');list.forEach((v,j)=>{c.fillStyle='#173c39';c.fillText(v,x+8,y+h/2+(j-(list.length-1)/2)*20,cell-16)})})}y+=h}
+ box(0,y,width,36,'#edf1e7','—  Sin turno asignado');canvas.toBlob(blob=>{if(!blob)return;const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='TurnoListo-2026-12-07.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)},'image/png');
+}
+export function staffing(s,day){
+ return sections(s).filter(z=>z.days.includes(day)).map(z=>{
+ const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<z.b&&t.b>z.a);
+ const cuts=[...new Set([z.a,z.b,...shifts.flatMap(t=>[Math.max(t.a,z.a),Math.min(t.b,z.b)])])].sort((a,b)=>a-b);
+ const gaps=[];cuts.slice(0,-1).forEach((v,i)=>{const lack=z.min-new Set(shifts.filter(t=>t.a<=v&&t.b>v).map(t=>t.p)).size;if(lack>0)gaps.push(clock(v)+'–'+clock(cuts[i+1])+': faltan '+lack)});
+ return '<div class="row"><strong>'+esc(z.name)+'</strong> · mínimo '+z.min+' de '+clock(z.a)+' a '+clock(z.b)+'<br>'+ (gaps.join(' · ')||'Cobertura completa')+'</div>'
+ }).join('')||'Sin dotación configurada para este día.';
+}
