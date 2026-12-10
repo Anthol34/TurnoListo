@@ -10,14 +10,14 @@ export function gridRows(s){
  rows.push({area:area.name});
  for(const p of people){
  const cells=days.map((_,d)=>s.shifts.filter(t=>t.d===d&&t.p===p.id).sort((x,y)=>x.a-y.a).map(t=>clock(t.a)+'–'+clock(t.b)+(t.sec!==area.name?' · '+t.sec:'')));
- rows.push({name:p.name,cells});
+ rows.push({id:p.id,name:p.name,cells});
  }}
  return rows;
 }
-export function roster(s,area=''){
+export function roster(s,area='',editable=false){
  const visible=area?{...s,people:s.people.filter(p=>p.skills[0]===area)}:s;
  const rows=gridRows(visible),head=days.map((d,i)=>d.slice(0,3)+' '+String(i+7).padStart(2,'0'));
- return '<section class="panel"><div class="line"><h2>Nómina semanal</h2><button data-op="png">PNG de toda la semana</button></div><div class="roster-tools"><span>7–13 dic 2026 · '+visible.people.length+' empleados</span><label>Sección <select id="roster-area"><option value="">Todas</option>'+sections(s).map(z=>'<option '+(z.name===area?'selected':'')+'>'+esc(z.name)+'</option>').join('')+'</select></label></div><div class="scrollgrid" tabindex="0" role="region" aria-label="Nómina semanal"><table><thead><tr><th>Empleado</th>'+head.map(d=>'<th>'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>r.area?'<tr><th class="group" colspan="8">'+esc(r.area)+'</th></tr>':'<tr><th>'+esc(r.name)+'</th>'+r.cells.map(c=>'<td class="'+(c.length?'work':'off')+'">'+(c.map(esc).join('<br>')||'—')+'</td>').join('')+'</tr>').join('')+(rows.length?'':'<tr><td colspan="8">Sin empleados en esta sección.</td></tr>')+'</tbody></table></div></section>';
+ return '<section class="panel"><div class="line"><h2>Nómina semanal</h2><button data-op="png">PNG de toda la semana</button></div><div class="roster-tools"><span>7–13 dic 2026 · '+visible.people.length+' empleados'+(editable?' · Pulsa un cuadro para asignar':'')+'</span><label>Sección <select id="roster-area"><option value="">Todas</option>'+sections(s).map(z=>'<option '+(z.name===area?'selected':'')+'>'+esc(z.name)+'</option>').join('')+'</select></label></div><div class="scrollgrid" tabindex="0" role="region" aria-label="Nómina semanal"><table><thead><tr><th>Empleado</th>'+head.map(d=>'<th>'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>r.area?'<tr><th class="group" colspan="8">'+esc(r.area)+'</th></tr>':'<tr><th>'+esc(r.name)+'</th>'+r.cells.map((c,d)=>{const content=c.map(esc).join('<br>')||'—';return '<td class="'+(c.length?'work':'off')+'">'+(editable?'<button type="button" class="cell-btn" data-cell="'+esc(r.id)+'|'+d+'" aria-label="Asignar turno a '+esc(r.name)+' el '+days[d]+'">'+content+'</button>':content)+'</td>'}).join('')+'</tr>').join('')+(rows.length?'':'<tr><td colspan="8">Sin empleados en esta sección.</td></tr>')+'</tbody></table></div></section>';
 }
 export async function exportPng(s){
  const rows=gridRows(s),cell=188,left=240,width=left+7*cell;
