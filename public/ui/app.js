@@ -73,6 +73,10 @@ app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
 app.onchange=e=>{if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
+ if(f.id==='scan-review'){
+ const blocks=[...f.querySelectorAll('.filters')].filter(r=>r.querySelector('[name=use]').checked).map(r=>({d:Number(r.querySelector('select').value),a:hour(r.querySelector('[name=a]').value),b:hour(r.querySelector('[name=b]').value)}));
+ if(!blocks.length||blocks.some(b=>b.b<=b.a))throw Error('Selecciona franjas con el fin posterior al inicio.');
+ return save('classes',{blocks});}
  if(f.id==='class-image')return await handleImage('save',fields.file);
  if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number)});
  if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
@@ -83,6 +87,8 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  }catch(e){flash(e.message)}};
 async function init(){try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
 init();
+
+
 
 
 

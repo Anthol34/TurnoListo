@@ -14,3 +14,6 @@ Vercel sirve HTML, CSS y módulos JavaScript estáticos desde public/. Supabase 
 Construido durante la ronda. La entrega requiere URL pública, repositorio público y proyecto Supabase vinculado. Revisar título, descripción e icono antes de enviar: la plataforma captura la vista previa al enviar.
 https://supabase.com/builderday/rules
 
+
+## Escanear un horario universitario
+En la vista personal, abre Clases y selecciona una captura de la cuadrícula. El navegador carga el lector OCR cuando lo necesita, lee las cabeceras y las horas, y agrupa los bloques ocupados contiguos. Revisa las franjas y confirma para sustituir el horario en Supabase. El lector espera columnas de días consecutivos en español y filas de duración regular con horas de inicio y fin. Si la lectura falla, el horario anterior se conserva.

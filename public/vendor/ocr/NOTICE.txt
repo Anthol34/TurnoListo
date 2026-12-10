@@ -1,0 +1,4 @@
+Tesseract.js 5.1.1, tesseract.js-core 5.1.0 and the English LSTM language data (tesseract.js-data/eng 1.0.0, tessdata_best integer model) are distributed under Apache License 2.0. See LICENSE-js and LICENSE-core.
+https://github.com/naptha/tesseract.js
+https://github.com/naptha/tesseract.js-core
+https://github.com/naptha/tessdata

@@ -1,7 +1,8 @@
+import {days,clock} from '../domain/week.js';
 import {classImage} from '../data/room.js';
 
 export function imagePanel(){
- return '<section class="panel"><h2>Imagen de mi horario</h2><p>Adjunta una captura y consúltala al registrar tus clases. Las franjas de abajo determinan cuándo puedes trabajar.</p><form id="class-image"><label>Captura JPG, PNG o WebP (hasta 8 MB)<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label><div class="actions"><button>Guardar imagen</button><button type="button" class="soft" id="show-image">Ver imagen guardada</button></div></form><div id="image-result" aria-live="polite"></div></section>';
+ return '<section class="panel"><h2>Imagen de mi horario</h2><p>Sube la cuadrícula completa con los días arriba y las horas a la izquierda. Revisa las franjas detectadas antes de sustituir tu horario.</p><form id="class-image"><label>Captura JPG, PNG o WebP (hasta 8 MB)<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label><div class="actions"><button>Escanear y guardar captura</button><button type="button" class="soft" id="show-image">Ver imagen guardada</button></div></form><div id="image-result" aria-live="polite"></div></section>';
 }
 async function compress(file){
  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)throw Error('Elige una captura JPG, PNG o WebP de hasta 8 MB.');
@@ -26,6 +27,18 @@ export async function handleImage(op,file){
  out.replaceChildren();if(!payload){out.textContent=op==='remove'?'Imagen eliminada.':'Todavía no has guardado una imagen.';return}
  const img=new Image();img.alt='Captura de mi horario de clases';img.src='data:image/jpeg;base64,'+payload;img.style.cssText='display:block;width:100%;height:auto;margin:1rem 0';
  const remove=document.createElement('button');remove.className='soft';remove.id='remove-image';remove.textContent='Eliminar imagen';
- out.append(img,remove);if(op==='save')out.prepend('Imagen guardada.');
+ out.append(img,remove);const scan=document.createElement('button');scan.type='button';scan.textContent='Volver a escanear';out.append(scan);
+ async function detect(){
+ out.querySelector('#scan-review')?.remove();out.querySelector('.scan-status')?.remove();
+ const msg=document.createElement('p');msg.className='scan-status';out.prepend(msg);msg.textContent='Leyendo días y horas en tu dispositivo…';scan.disabled=true;
+ try{const {scanGrid}=await import('../domain/scan-grid.js');const blocks=await scanGrid(img);
+ const review=document.createElement('form');review.id='scan-review';review.className='panel';
+ review.innerHTML='<h3>Revisar horas de clase</h3><p>Se han unido las clases consecutivas. Marca las franjas que quieres guardar.</p>'+blocks.map(x=>'<div class="filters"><label><input type="checkbox" name="use" checked> Incluir</label><label>Día<select name="d">'+days.map((n,i)=>'<option value="'+i+'" '+(i===x.d?'selected':'')+'>'+n+'</option>').join('')+'</select></label><label>Inicio<input required type="time" name="a" value="'+clock(x.a)+'"></label><label>Fin<input required type="time" name="b" value="'+clock(x.b)+'"></label></div>').join('')+'<button>Reemplazar mis franjas con estas horas</button>';
+ msg.textContent='Lectura completada.';msg.after(review);
+ }catch(e){msg.textContent='No se aplicaron cambios al horario. '+e.message}finally{scan.disabled=false}
+ }
+ scan.onclick=detect;if(op==='save')await detect();
  }finally{form.inert=false;out.inert=false}
 }
+
+
