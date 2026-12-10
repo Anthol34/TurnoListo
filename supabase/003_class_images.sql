@@ -1,0 +1,30 @@
+create table tl.class_images (
+ room_id uuid not null references tl.rooms(id) on delete cascade,
+ person_id text not null,
+ image bytea not null check(octet_length(image) between 4 and 300000),
+ primary key(room_id,person_id)
+);
+alter table tl.class_images enable row level security;
+create function public.tl_class_image(room uuid, token uuid, op text, payload text default null)
+returns text language plpgsql security definer set search_path='' as $$
+declare actor text; bytes bytea;
+begin
+ select k.key into actor from tl.rooms r cross join lateral jsonb_each_text(r.keys) k
+ where r.id=room and k.value=token::text and k.key<>'admin';
+ if actor is null then raise exception 'Abre tu enlace personal para gestionar el horario';end if;
+ if op='read' then
+ return (select replace(encode(image,'base64'),chr(10),'') from tl.class_images where room_id=room and person_id=actor);
+ elsif op='remove' then
+ delete from tl.class_images where room_id=room and person_id=actor;
+ elsif op='save' then
+ if payload is null or length(payload)>400000 then raise exception 'Imagen demasiado grande';end if;
+ bytes:=decode(payload,'base64');
+ if substring(bytes from 1 for 3)<>decode('ffd8ff','hex') then raise exception 'Se requiere una imagen JPEG';end if;
+ perform pg_advisory_xact_lock(7301863);
+ if pg_total_relation_size('tl.class_images')>128000000 then raise exception 'Sin espacio para nuevas imágenes en la demo';end if;
+ insert into tl.class_images values(room,actor,bytes) on conflict(room_id,person_id) do update set image=excluded.image;
+ else raise exception 'Acción desconocida';end if;
+ return 'ok';
+end $$;
+revoke all on function public.tl_class_image(uuid,uuid,text,text) from public;
+grant execute on function public.tl_class_image(uuid,uuid,text,text) to anon,authenticated;

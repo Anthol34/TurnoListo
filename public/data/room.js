@@ -17,3 +17,4 @@ export const action=(op,args={})=>rpc(['employee','section'].includes(op)?'tl_ma
 export function workerLink(key){const url=new URL(location.href);url.hash=new URLSearchParams({room:access.room,key}).toString();return url.href}
 
 
+export const classImage=(op,payload=null)=>rpc('tl_class_image',{...access,op,payload});

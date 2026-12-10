@@ -1,3 +1,4 @@
+import {imagePanel,handleImage} from './class-image.js';
 import {roster,exportPng,staffing,sections} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
 import {days,stations,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
@@ -53,17 +54,18 @@ function team(){const s=data.state;
  const ok=h>=rule.minH&&h<=rule.maxH&&d>=rule.minD&&d<=rule.maxD&&work.every(x=>rule.lengths.includes(x.b-x.a));
  return `<article class="card"><div class="line"><h3>${safe(p.name)}</h3>${badge(ok?'En rango':'Revisar semana',!ok)}</div><p>${safe(p.skills.join(' · '))}</p><strong>${h} h</strong> / ${rule.maxH} h · ${d} días<div class="meter"><i style="width:${Math.min(100,100*h/rule.maxH)}%"></i></div><p class="muted">${p.contract==='PT'?'Medio tiempo':'Tiempo completo'} · ${rule.minD}–${rule.maxD} días</p>${personal(p.id,'Abrir vista personal')}</article>`
  }).join('')+'</div><p class="muted">En esta demo cada enlace personal permite actuar como ese trabajador.</p>'}
-function rules(){return title('Reglas de jornada','Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.','2 contratos')+Object.entries(data.state.rules).map(([key,r])=>
+function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+Object.entries(data.state.rules).map(([key,r])=>
  `<form class="panel" data-rule="${key}"><h2>${key==='PT'?'Medio tiempo':'Tiempo completo'}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
 function classes(){const blocks=data.state.classes;
- return title('Mis clases','Registra tus franjas de clase para que se tengan en cuenta al buscar coberturas.',blocks.length+' franjas')+
+ return title('Mis clases','Registra tus franjas de clase para que se tengan en cuenta al buscar coberturas.',blocks.length+' franjas')+imagePanel()+
  `<div class="panel"><h2>Horario universitario</h2>${blocks.map((x,i)=>`<div class="row line">${slot(x)} ${button('remove','Quitar',i,true)}</div>`).join('')||'Aún no hay clases registradas.'}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario</h2><p>El CSV reemplaza todas tus franjas. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;}
-function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state),Equipo:()=>employeeForm(data.state,employeeId)+team(),Secciones:()=>sectionForm(data.state,sectionId),Reglas:rules}:{Clases:classes})};
+function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state),Equipo:()=>employeeForm(data.state,employeeId)+team(),Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Local de prueba')+sectionForm(data.state,sectionId)+rules()}:{Clases:classes})};
  document.querySelector('#identity').textContent=admin()?'Encargado · Demo':name(data.role);
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+'</nav>'+screens[tab]();suggestShift();
 }
 async function save(op,args={}){if(busy)return;busy=true;app.inert=true;try{data=await action(op,args);render();flash(op==='read'?'Semana actualizada':'Cambio guardado')}catch(e){flash(e.message)}finally{busy=false;app.inert=false}}
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove').catch(e=>flash(e.message));return}
  if(b.dataset.tab){tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='png')return exportPng(data.state);
  if(op==='remove')return save('classes',{blocks:data.state.classes.filter((_,i)=>i!==Number(id))});
@@ -71,6 +73,7 @@ app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
 app.onchange=e=>{if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
+ if(f.id==='class-image')return await handleImage('save',fields.file);
  if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number)});
  if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
  if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{blocks:parseClasses(await fields.file.text())})}
@@ -80,5 +83,7 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  }catch(e){flash(e.message)}};
 async function init(){try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
 init();
+
+
 
 

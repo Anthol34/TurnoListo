@@ -1,0 +1,31 @@
+import {classImage} from '../data/room.js';
+
+export function imagePanel(){
+ return '<section class="panel"><h2>Imagen de mi horario</h2><p>Adjunta una captura y consúltala al registrar tus clases. Las franjas de abajo determinan cuándo puedes trabajar.</p><form id="class-image"><label>Captura JPG, PNG o WebP (hasta 8 MB)<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label><div class="actions"><button>Guardar imagen</button><button type="button" class="soft" id="show-image">Ver imagen guardada</button></div></form><div id="image-result" aria-live="polite"></div></section>';
+}
+async function compress(file){
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)throw Error('Elige una captura JPG, PNG o WebP de hasta 8 MB.');
+ const img=await createImageBitmap(file);
+ try{
+ const c=document.createElement('canvas');
+ for(const longest of [1800,1450,1100]){
+ const scale=Math.min(1,longest/Math.max(img.width,img.height));c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+ const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+ for(const quality of [.88,.72,.55]){
+ const src=c.toDataURL('image/jpeg',quality).split(',')[1];if(src.length<=400000)return src;
+ }}
+ throw Error('Recorta la captura e inténtalo de nuevo.');
+ }finally{img.close()}
+}
+export async function handleImage(op,file){
+ const form=document.querySelector('#class-image'),out=document.querySelector('#image-result');form.inert=true;out.inert=true;
+ try{let payload;
+ if(op==='save'){payload=await compress(file);await classImage('save',payload);form.reset()}
+ else if(op==='read'){payload=await classImage('read')}
+ else {await classImage('remove')}
+ out.replaceChildren();if(!payload){out.textContent=op==='remove'?'Imagen eliminada.':'Todavía no has guardado una imagen.';return}
+ const img=new Image();img.alt='Captura de mi horario de clases';img.src='data:image/jpeg;base64,'+payload;img.style.cssText='display:block;width:100%;height:auto;margin:1rem 0';
+ const remove=document.createElement('button');remove.className='soft';remove.id='remove-image';remove.textContent='Eliminar imagen';
+ out.append(img,remove);if(op==='save')out.prepend('Imagen guardada.');
+ }finally{form.inert=false;out.inert=false}
+}
