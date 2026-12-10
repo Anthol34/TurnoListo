@@ -19,7 +19,7 @@ const button=(op,label,id='',soft=false)=>`<button type="button" data-op="${op}"
 const personal=(id,label)=>`<a class="button soft" target="_blank" rel="noopener noreferrer" href="${safe(workerLink(data.links[id]))}">${label} ↗</a>`;
 const slot=t=>`${days[t.d]} · ${clock(t.a)}–${clock(t.b)}`;
 function flash(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',6500)}
-function title(h,sub,tag){return `<section class="hero"><div><small>Local de prueba · Semana del 7 al 13 dic 2026</small><h1>${h}</h1><p>${sub}</p></div><div class="ticket">${tag}</div></section>`}
+function title(h,sub,tag){return `<section class="hero"><div><small>Semana del 7 al 13 dic 2026</small><h1>${h}</h1><p>${sub}</p></div><div class="ticket">${tag}</div></section>`}
 function coverage(){
  const s=data.state,active=s.requests.filter(r=>['open','offered'].includes(r.state));
  return title('Coberturas','Encuentra quién puede cubrir el turno y confirma el cambio con esa persona.',active.length+' pendientes')+
@@ -69,8 +69,8 @@ function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al
 function classes(){const blocks=data.state.classes;
  return title('Mis clases','Registra tus franjas de clase para que se tengan en cuenta al buscar coberturas.',blocks.length+' franjas')+imagePanel()+
  `<div class="panel"><h2>Horario universitario</h2>${blocks.map((x,i)=>`<div class="row line">${slot(x)} ${button('remove','Quitar',i,true)}</div>`).join('')||'Aún no hay clases registradas.'}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario</h2><p>El CSV reemplaza todas tus franjas. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;}
-function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state,rosterArea),Equipo:()=>team(),Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Local de prueba')+sectionForm(data.state,sectionId)+rules()}:{Clases:classes})};
- document.querySelector('#identity').textContent=admin()?'Encargado · Demo':name(data.role);
+function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state,rosterArea),Equipo:()=>team(),Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()}:{Clases:classes})};
+ document.querySelector('#identity').textContent=admin()?'Encargado':name(data.role);
  const legacy=admin()&&localStorage.getItem('tl.room')?(new URLSearchParams(location.search).has('anterior')?'<a href="./">Abrir nómina importada</a>':'<a href="?anterior=1">Sala anterior</a>'):'';
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+legacy+'</nav>'+screens[tab]();suggestShift();
 }
