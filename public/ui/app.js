@@ -59,8 +59,8 @@ function draftShifts(){
   const [p,d]=k.split('|');list.sort((a,b)=>a.h-b.h);
   for(const item of list){
    const prev=out.at(-1);
-   if(prev&&prev.p===p&&prev.d===Number(d)&&prev.sec===item.sec&&prev.b===item.h)prev.b=item.h+1;
-   else out.push({p,sec:item.sec,d:Number(d),a:item.h,b:item.h+1});
+   if(prev&&prev.p===p&&prev.d===Number(d)&&prev.sec===item.sec&&prev.b===item.h)prev.b=item.h+0.5;
+   else out.push({p,sec:item.sec,d:Number(d),a:item.h,b:item.h+0.5});
   }
  }
  return out;
@@ -73,18 +73,18 @@ function buildWeekPanel(s){
  const r=s.rules[p.contract],draft=draftShifts(),pDraft=draft.filter(t=>t.p===p.id);
  const baseH=hours(s,p.id),addH=pDraft.reduce((n,t)=>n+t.b-t.a,0);
  const usedDays=new Set([...s.shifts.filter(t=>t.p===p.id),...pDraft].map(t=>t.d)).size;
- const minH=Math.min(7,...sections(s).map(z=>Math.floor(z.a))),maxH=Math.max(23,...sections(s).map(z=>Math.ceil(z.b)));
- const hoursList=Array.from({length:maxH-minH},(_,i)=>minH+i);
+ const minH=Math.min(7,...sections(s).map(z=>Math.floor(z.a))),maxH=Math.max(24,...sections(s).map(z=>Math.ceil(z.b)));
+ const hoursList=Array.from({length:(maxH-minH)*2},(_,i)=>minH+i*0.5);
  const grid=days.map((dName,d)=>{
   const dayDraft=pDraft.filter(t=>t.d===d).map(t=>`${clock(t.a)}–${clock(t.b)} (${t.b-t.a}h)`).join(', ');
   const btns=hoursList.map(h=>{
-   const slot={d,a:h,b:h+1};
+   const slot={d,a:h,b:h+0.5};
    const assigned=s.shifts.some(t=>t.p===p.id&&overlaps(t,slot));
    const hasClass=s.classes.some(c=>c.p===p.id&&overlaps(c,slot));
    const key=`${p.id}|${d}|${h}`,picked=Boolean(manualHours[key]);
    const cls=assigned?'assigned':hasClass?'class':picked?'picked':'';
-   const label=String(h).padStart(2,'0');
-   return `<button type="button" class="hbtn ${cls}" data-hour="${d}|${h}" ${assigned||hasClass?'disabled':''} aria-pressed="${picked}" title="${assigned?'Turno ya asignado':hasClass?'Choca con clase':label+':00–'+String(h+1).padStart(2,'0')+':00'}">${label}</button>`;
+   const label=clock(h);
+   return `<button type="button" class="hbtn ${cls}" data-hour="${d}|${h}" ${assigned||hasClass?'disabled':''} aria-pressed="${picked}" title="${assigned?'Turno ya asignado':hasClass?'Choca con clase':label+'–'+clock(h+0.5)}">${label}</button>`;
   }).join('');
   return `<div class="day-row"><div class="day-head"><strong>${dName.slice(0,3)}</strong>${dayDraft?`<span class="pill">${safe(dayDraft)}</span>`:''}</div><div class="hour-grid">${btns}</div></div>`;
  }).join('');

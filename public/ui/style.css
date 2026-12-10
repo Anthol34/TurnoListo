@@ -472,18 +472,18 @@ summary {
 
 .hour-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 3px;
 }
 
 .hbtn {
-  padding: 5px 2px;
-  font-size: .78rem;
+  padding: 4px 2px;
+  font-size: .74rem;
   font-variant-numeric: tabular-nums;
   background: #f3f6ed;
   color: #183e38;
   border: 1px solid #c9d4c6;
-  border-radius: 6px;
+  border-radius: 5px;
 }
 
 .hbtn.picked {
@@ -693,12 +693,12 @@ summary {
   }
 
   .hour-grid {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .hbtn {
-    min-block-size: 40px;
-    font-size: .75rem;
+    min-block-size: 38px;
+    font-size: .72rem;
   }
 }
 
