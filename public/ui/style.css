@@ -5,4 +5,14 @@
 .plan-row{display:flex;align-items:center;gap:.8rem;padding:.65rem 0;border-bottom:1px solid #d7ddce;cursor:pointer}.plan-row input{width:20px;height:20px}
 button:active:not(:disabled),a.button:active{transform:translateY(1px)}button:disabled{cursor:wait}
 @media(max-width:600px){nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}nav button{padding:8px 4px;overflow-wrap:anywhere}button,a.button,select,input:not([type=checkbox]){min-height:44px}.actions>button,.actions>a.button{flex:1 1 10rem;text-align:center}.filters label{min-width:0}.filters input,.filters select{width:100%}.filters{align-items:end}#notice:not(:empty){bottom:max(16px,env(safe-area-inset-bottom));pointer-events:none}}
-
+.roster-tools,.roster-tools label{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}.roster-tools{justify-content:space-between;margin:8px 0;color:#52655a}
+.people-list{background:#fffef8;border:1px solid #cfdacd;border-radius:10px;overflow:hidden}.person-row{padding:7px 12px;display:grid;align-items:center;grid-template-columns:1fr 1.4fr .8fr 1.1fr .85fr auto;gap:10px}.person-row+.person-row{border-top:1px solid #dae2d5}.person-row:nth-child(even){background:#f3f6ed}#team-edit>.panel{border:0;margin:0;padding:12px 0 0}nav>a{align-self:center;font-size:.85rem}
+@media(min-width:900px){
+ header,main{max-width:1580px;padding:10px clamp(18px,2.8vw,48px)}header{padding-block:6px}.brand{font-size:21px}.brand img{height:31px;width:31px}
+ nav{margin:0 0 10px;gap:6px}nav button,.actions button,.person-row button,.person-row .button{padding:6px 12px;font-size:.88rem}
+ .hero{padding:12px 19px;border-radius:10px;margin-bottom:10px}.hero h1{font-size:1.85rem;margin:3px 0}.hero p{margin:0;font-size:.9rem}.ticket{padding:6px 13px}
+ .panel,.card,form.panel{padding:12px 15px;margin:0 0 8px}.panel h2,.card h2{margin-bottom:6px;font-size:1.1rem}.grid{gap:8px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}.side.grid{margin-top:8px}.card p,.panel p{margin:5px 0}.slot{font-size:1.05rem}.actions,.filters{margin:6px 0}.row{padding:5px 0}input,select{padding:5px 8px}
+ .scrollgrid{max-height:calc(100dvh - 190px);overflow:auto}.scrollgrid th,.scrollgrid td{padding:3px 6px;line-height:1.18;font-size:.84rem}.scrollgrid thead th{position:sticky;top:0;background:#d7e5de;z-index:2}.scrollgrid thead th:first-child{z-index:3}.scrollgrid .group{letter-spacing:.04em}
+}
+@media(max-width:899px){.person-row{grid-template-columns:1fr 1fr;gap:5px;padding:12px}.person-row>div{grid-column:1/-1}.person-row>div>*{margin:3px 0}}
+@media(min-width:900px){.scrollgrid{max-height:calc(100dvh - 215px)}}

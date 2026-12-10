@@ -6,7 +6,7 @@ import {days,stations,clock,hour,hours,candidates,overlaps,parseClasses} from '.
 import {openRoom,action,workerLink} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice');
-let proposal=null;
+let proposal=null,rosterArea='',editOpen=false;
 let sectionId='',employeeId='';
 let data,tab='Coberturas',day=4,busy=false,timer;
 const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
@@ -55,20 +55,24 @@ function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:hour(f.a.value),b:hour(f.b.value)};
  const people=candidates(data.state,t);f.person.innerHTML=opts(people.map(x=>[x.id,x.name]))||'<option value="">Nadie disponible</option>';f.querySelector('button').disabled=!people.length;
 }
-function team(){const s=data.state;
- return title('Equipo','Horas y días asignados frente al contrato semanal.',s.people.length+' personas')+'<div class="grid">'+s.people.map(p=>{
- const rule=s.rules[p.contract],h=hours(s,p.id),work=s.shifts.filter(t=>t.p===p.id),d=new Set(work.map(x=>x.d)).size;
- const ok=h>=rule.minH&&h<=rule.maxH&&d>=rule.minD&&d<=rule.maxD&&work.every(x=>rule.lengths.includes(x.b-x.a));
- return `<article class="card"><div class="line"><h3>${safe(p.name)}</h3>${badge(ok?'En rango':'Revisar semana',!ok)}</div><p>${safe(p.skills.join(' · '))}</p><strong>${h} h</strong> / ${rule.maxH} h · ${d} días<div class="meter"><i style="width:${Math.min(100,100*h/rule.maxH)}%"></i></div><p class="muted">${p.contract==='PT'?'Medio tiempo':'Tiempo completo'} · ${rule.minD}–${rule.maxD} días</p><div class="actions">${button('edit-person','Editar empleado',p.id,true)}${personal(p.id,'Abrir vista personal')}</div></article>`
- }).join('')+'</div><p class="muted">En esta demo cada enlace personal permite actuar como ese trabajador.</p>'}
+function team(){
+ const s=data.state;
+ const rows=s.people.map(p=>{
+ const work=s.shifts.filter(t=>t.p===p.id),r=s.rules[p.contract],h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
+ const ok=h>=r.minH&&h<=r.maxH&&d>=r.minD&&d<=r.maxD&&work.every(t=>r.lengths.includes(t.b-t.a));
+ return '<div class="person-row"><strong>'+safe(p.name)+'</strong><span>'+safe(p.skills.join(' · '))+'</span><span>'+(p.contract==='FT'?'Completo':'Parcial')+'</span><span>'+h+' / '+r.maxH+' h · '+d+' días</span><span>'+badge(ok?'En rango':'Revisar',!ok)+'</span><div>'+button('edit-person','Editar',p.id,true)+' '+personal(p.id,'Vista personal')+'</div></div>';
+ });
+ return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><div class="people-list">'+rows.join('')+'</div>';
+}
 function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+Object.entries(data.state.rules).map(([key,r])=>
  `<form class="panel" data-rule="${key}"><h2>${key==='PT'?'Medio tiempo':'Tiempo completo'}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
 function classes(){const blocks=data.state.classes;
  return title('Mis clases','Registra tus franjas de clase para que se tengan en cuenta al buscar coberturas.',blocks.length+' franjas')+imagePanel()+
  `<div class="panel"><h2>Horario universitario</h2>${blocks.map((x,i)=>`<div class="row line">${slot(x)} ${button('remove','Quitar',i,true)}</div>`).join('')||'Aún no hay clases registradas.'}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario</h2><p>El CSV reemplaza todas tus franjas. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;}
-function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state),Equipo:()=>employeeForm(data.state,employeeId)+team(),Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Local de prueba')+sectionForm(data.state,sectionId)+rules()}:{Clases:classes})};
+function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state,rosterArea),Equipo:()=>team(),Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Local de prueba')+sectionForm(data.state,sectionId)+rules()}:{Clases:classes})};
  document.querySelector('#identity').textContent=admin()?'Encargado · Demo':name(data.role);
- app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+'</nav>'+screens[tab]();suggestShift();
+ const legacy=admin()&&localStorage.getItem('tl.room')?(new URLSearchParams(location.search).has('anterior')?'<a href="./">Abrir nómina importada</a>':'<a href="?anterior=1">Sala anterior</a>'):'';
+ app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+legacy+'</nav>'+screens[tab]();suggestShift();
 }
 async function save(op,args={}){
  if(busy)return;busy=true;
@@ -80,16 +84,17 @@ async function save(op,args={}){
  catch(e){flash(e.message);if(op==='plan'){proposal=null;render()}}
  finally{busy=false;app.inert=false;app.removeAttribute('aria-busy');notice.classList.remove('pending');if(trigger?.isConnected){trigger.textContent=old;trigger.disabled=false}}
 }
+app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove').catch(e=>flash(e.message));return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
- if(op==='edit-person'){employeeId=id;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
+ if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
  if(op==='draft'){b.disabled=true;b.textContent='Buscando turnos…';const current=day;requestAnimationFrame(()=>setTimeout(()=>{if(b.isConnected&&current===day){proposal=dailyPlan(data.state,sections(data.state),day);render();document.querySelector('#plan')?.scrollIntoView({block:'nearest'})}},0));return}
  if(op==='discard'){proposal=null;render();return}
  if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
  if(op==='remove')return save('classes',{blocks:data.state.classes.filter((_,i)=>i!==Number(id))});
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
-app.onchange=e=>{if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){proposal=null;day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
+app.onchange=e=>{if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){proposal=null;day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
  if(f.id==='plan'){const chosen=form.getAll('pick').map(i=>proposal[Number(i)]);if(!chosen.length)throw Error('Selecciona al menos un turno.');return save('plan',{expected:data.state,plan:chosen})}
@@ -105,5 +110,5 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='assign')return save('assign',{...fields,d:day,a:hour(fields.a),b:hour(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
-async function init(){app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
+async function init(){app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';try{data=await openRoom();if(admin())tab='Nómina';render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
 init();
