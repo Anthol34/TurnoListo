@@ -36,7 +36,7 @@ function coverage(){
  }else if(offered&&r.to===data.role)body=button('accept','Acepto cubrirlo',t.id)+' '+button('decline','Rechazar oferta',t.id,true);
  const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
  return `<article class="card"><div class="line"><h2>${safe(name(r.owner))} pide permiso</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p>${safe(t.sec)} · ${t.b-t.a} horas${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
- }).join('')+'</section>'+button('read','Actualizar', '',true);
+ }).join('')+'</section>'+(admin()?'<section class="panel"><div class="line"><h2>Dotación del '+days[day].toLowerCase()+'</h2><label>Día<select id="day">'+opts(days.map((n,i)=>[i,n]),day)+'</select></label></div>'+staffing(s,day)+'</section>':'')+button('read','Actualizar', '',true);
 }
 function week(){
  const s=data.state, all=s.shifts.filter(t=>t.d===day&&(admin()||t.p===data.role)).sort((a,b)=>a.a-b.a);
@@ -45,7 +45,7 @@ function week(){
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
  return `<div class="card"><div class="line"><h3>${t.sec}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}${!admin()&&!s.requests.some(r=>r.id===t.id)?button('leave','Pedir permiso',t.id,true):''}</div>`;
  }).join('')+(all.length?'':'<p>Sin turnos este día.</p>')+'</section>'+
- (admin()?'<section class="panel"><h2>Armar semana por persona</h2>'+buildWeekPanel(s)+'</section><section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section><section class="panel"><h2>Dotación del '+days[day].toLowerCase()+'</h2>'+staffing(s,day)+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
+ (admin()?'<section class="panel"><h2>Armar semana por persona</h2>'+buildWeekPanel(s)+'</section><section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
 }
 function draftShifts(){
  const byDay=new Map();
