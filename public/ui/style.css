@@ -417,9 +417,18 @@ dialog p {
   font-size: .78rem;
 }
 
-#week-switch {
-  padding: 6px 8px;
-  font-size: .84rem;
+.week-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: .85rem;
+  font-weight: 600;
+}
+
+.week-nav button {
+  padding: 5px 10px;
+  min-inline-size: 32px;
 }
 
 .scrollgrid thead th {
@@ -602,6 +611,12 @@ dialog p {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     margin: 0 0 8px;
+  }
+
+  .week-nav {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    justify-content: space-between;
   }
 
   nav button {
