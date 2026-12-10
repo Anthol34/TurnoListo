@@ -89,16 +89,19 @@ async function save(op,args={}){
 }
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h,clock(h)]);return out}
-function openShiftModal(pid,d,editId=''){
+function openShiftModal(pid,d,editId){
  const s=data.state,p=person(pid);if(!p)return;
  const r=s.rules[p.contract],skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
  const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>x.a-y.a);
+ if(editId===undefined&&dayShifts.length)editId=dayShifts[0].id;
  const editing=editId?dayShifts.find(t=>t.id===editId):null;
  const dur0=r.lengths[0]||8;
  let defaultA=editing?editing.a:12;
  if(!editing&&(dayShifts.length||dayClasses.length)){
-  for(let h=7;h<=24-dur0;h+=0.5){
+  const order=[...Array.from({length:Math.max(0,(24-dur0-12)*2+1)},(_,i)=>12+i*0.5),...Array.from({length:10},(_,i)=>7+i*0.5)];
+  for(const h of order){
+   if(h+dur0>24)continue;
    const probe={d,a:h,b:h+dur0};
    if(![...dayShifts,...dayClasses].some(x=>overlaps(x,probe))){defaultA=h;break}
   }
