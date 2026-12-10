@@ -13,6 +13,7 @@ export async function openRoom(){
  if(access){try{return await action('read')}catch(e){if(link.has('room')||!e.message.includes('caducado'))throw e}}
  const data=await rpc('tl_new',{});access={room:data.room,token:data.key};localStorage.setItem('tl.room',JSON.stringify(access));return data;
 }
-export const action=(op,args={})=>rpc('tl_action',{...access,op,args});
+export const action=(op,args={})=>rpc(['employee','section'].includes(op)?'tl_manage':'tl_action',{...access,op,args});
 export function workerLink(key){const url=new URL(location.href);url.hash=new URLSearchParams({room:access.room,key}).toString();return url.href}
+
 

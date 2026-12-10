@@ -1,7 +1,10 @@
+import {roster,exportPng,staffing,sections} from './roster.js';
+import {sectionForm,employeeForm} from './manage.js';
 import {days,stations,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
 import {openRoom,action,workerLink} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice');
+let sectionId='',employeeId='';
 let data,tab='Coberturas',day=4,busy=false,timer;
 const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 const opts=(items,sel)=>items.map(([v,n])=>`<option value="${safe(v)}" ${String(v)===String(sel)?'selected':''}>${safe(n)}</option>`).join('');
@@ -25,7 +28,7 @@ function coverage(){
  if(admin()&&(open||offered)){
  body=choices.length?`<label>Persona disponible<select id="cand-${t.id}">${opts(choices.map((p,i)=>[p.id,p.name+' · '+hours(s,p.id)+' h asignadas'+(i===0?' · sugerencia':'')]),r.to||choices[0].id)}</select></label><p class="muted">Conoce la sección, tiene la franja libre y cabe en su contrato. Se prioriza a quien lleva menos horas.</p>${button('offer',offered?'Actualizar propuesta':'Proponer cobertura',t.id)}`:'<p>Nadie disponible para este turno.</p>';
  body+=' '+button('deny','Denegar permiso',t.id,true);
- if(offered)body+=`<div class="actions">${personal(r.to,'Responder como '+name(r.to))}</div>`;
+ if(offered)body+=`<div class="actions">${personal(r.to,'Responder como '+safe(name(r.to)))}</div>`;
  }else if(offered&&r.to===data.role)body=button('accept','Acepto cubrirlo',t.id)+' '+button('decline','Rechazar oferta',t.id,true);
  const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
  return `<article class="card"><div class="line"><h2>${safe(name(r.owner))} pide permiso</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p>${safe(t.sec)} · ${t.b-t.a} horas${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
@@ -38,7 +41,7 @@ function week(){
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
  return `<div class="card"><div class="line"><h3>${t.sec}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}${!admin()&&!s.requests.some(r=>r.id===t.id)?button('leave','Pedir permiso',t.id,true):''}</div>`;
  }).join('')+(all.length?'':'<p>Sin turnos este día.</p>')+'</section>'+
- (admin()?`<details class="panel"><summary>Añadir turno</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(stations.map(s=>[s,s]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
+ (admin()?'<section class="panel"><h2>Dotación del '+days[day].toLowerCase()+'</h2>'+staffing(s,day)+'</section>':'')+(admin()?`<details class="panel"><summary>Añadir turno</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`:'');
 }
 function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:hour(f.a.value),b:hour(f.b.value)};
@@ -48,28 +51,34 @@ function team(){const s=data.state;
  return title('Equipo','Horas y días asignados frente al contrato semanal.',s.people.length+' personas')+'<div class="grid">'+s.people.map(p=>{
  const rule=s.rules[p.contract],h=hours(s,p.id),work=s.shifts.filter(t=>t.p===p.id),d=new Set(work.map(x=>x.d)).size;
  const ok=h>=rule.minH&&h<=rule.maxH&&d>=rule.minD&&d<=rule.maxD&&work.every(x=>rule.lengths.includes(x.b-x.a));
- return `<article class="card"><div class="line"><h3>${p.name}</h3>${badge(ok?'En rango':'Revisar semana',!ok)}</div><p>${p.skills.join(' · ')}</p><strong>${h} h</strong> / ${rule.maxH} h · ${d} días<div class="meter"><i style="width:${Math.min(100,100*h/rule.maxH)}%"></i></div><p class="muted">${p.contract==='PT'?'Medio tiempo':'Tiempo completo'} · ${rule.minD}–${rule.maxD} días</p>${personal(p.id,'Abrir vista personal')}</article>`
+ return `<article class="card"><div class="line"><h3>${safe(p.name)}</h3>${badge(ok?'En rango':'Revisar semana',!ok)}</div><p>${safe(p.skills.join(' · '))}</p><strong>${h} h</strong> / ${rule.maxH} h · ${d} días<div class="meter"><i style="width:${Math.min(100,100*h/rule.maxH)}%"></i></div><p class="muted">${p.contract==='PT'?'Medio tiempo':'Tiempo completo'} · ${rule.minD}–${rule.maxD} días</p>${personal(p.id,'Abrir vista personal')}</article>`
  }).join('')+'</div><p class="muted">En esta demo cada enlace personal permite actuar como ese trabajador.</p>'}
 function rules(){return title('Reglas de jornada','Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.','2 contratos')+Object.entries(data.state.rules).map(([key,r])=>
  `<form class="panel" data-rule="${key}"><h2>${key==='PT'?'Medio tiempo':'Tiempo completo'}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
 function classes(){const blocks=data.state.classes;
  return title('Mis clases','Registra tus franjas de clase para que se tengan en cuenta al buscar coberturas.',blocks.length+' franjas')+
  `<div class="panel"><h2>Horario universitario</h2>${blocks.map((x,i)=>`<div class="row line">${slot(x)} ${button('remove','Quitar',i,true)}</div>`).join('')||'Aún no hay clases registradas.'}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario</h2><p>El CSV reemplaza todas tus franjas. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;}
-function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Equipo:team,Reglas:rules}:{Clases:classes})};
+function render(){const screens={Coberturas:coverage,Semana:week,...(admin()?{Nómina:()=>roster(data.state),Equipo:()=>employeeForm(data.state,employeeId)+team(),Secciones:()=>sectionForm(data.state,sectionId),Reglas:rules}:{Clases:classes})};
  document.querySelector('#identity').textContent=admin()?'Encargado · Demo':name(data.role);
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+'</nav>'+screens[tab]();suggestShift();
 }
 async function save(op,args={}){if(busy)return;busy=true;app.inert=true;try{data=await action(op,args);render();flash(op==='read'?'Semana actualizada':'Cambio guardado')}catch(e){flash(e.message)}finally{busy=false;app.inert=false}}
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.tab){tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+ if(op==='png')return exportPng(data.state);
  if(op==='remove')return save('classes',{blocks:data.state.classes.filter((_,i)=>i!==Number(id))});
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
-app.onchange=e=>{if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
+app.onchange=e=>{if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
- try{if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{blocks:parseClasses(await fields.file.text())})}
+ try{const form=new FormData(f);
+ if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number)});
+ if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
+ if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{blocks:parseClasses(await fields.file.text())})}
  if(f.id==='block')return save('classes',{blocks:[...data.state.classes,{d:Number(fields.d),a:hour(fields.a),b:hour(fields.b)}]});
  if(f.id==='assign')return save('assign',{...fields,d:day,a:hour(fields.a),b:hour(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
 async function init(){try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
 init();
+
+
