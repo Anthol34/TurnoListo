@@ -432,6 +432,83 @@ summary {
   margin-top: 8px;
 }
 
+.legend {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+}
+
+.picked-tag {
+  background: #185548;
+  color: #fff;
+}
+
+.assigned-tag {
+  background: #cfe3d5;
+  color: #173b33;
+}
+
+.week-builder {
+  display: grid;
+  gap: 6px;
+}
+
+.day-row {
+  border: 1px solid #dfe4d6;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: #fff;
+}
+
+.day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: .84rem;
+}
+
+.hour-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+}
+
+.hbtn {
+  padding: 5px 2px;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  background: #f3f6ed;
+  color: #183e38;
+  border: 1px solid #c9d4c6;
+  border-radius: 6px;
+}
+
+.hbtn.picked {
+  background: #185548;
+  color: #fff;
+  border-color: #185548;
+}
+
+.hbtn.assigned {
+  background: #cfe3d5;
+  color: #173b33;
+  border-color: #9ec0aa;
+  opacity: .85;
+  cursor: default;
+}
+
+.hbtn.class {
+  background: #ffe4b6;
+  color: #744b0f;
+  border-color: #e4bd7a;
+  opacity: .85;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
 .plan-row {
   display: flex;
   align-items: center;
@@ -613,6 +690,15 @@ summary {
     padding: 3px 4px;
     font-size: .73rem;
     line-height: 1.12;
+  }
+
+  .hour-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+
+  .hbtn {
+    min-block-size: 40px;
+    font-size: .75rem;
   }
 }
 
