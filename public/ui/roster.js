@@ -115,8 +115,8 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
     cells.push(`<td class="class-off ${halfCls}"><button type="button" class="cell-btn class-empty" data-cell="${esc(p.id)}|${day}|${slot}" title="Asignar desde ${clock(slot)}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}"></button></td>`);
     slot+=0.5;
    }
-   const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0),totH=hours(s,p.id),maxH=ruleOf(s,p.contract).maxH;
-   const overTag=totH>maxH?` <span class="over-tag" title="Supera regla semanal (${totH}/${maxH} h)">+${totH-maxH}h ⚠</span>`:'';
+   const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0),totH=hours(s,p.id),ruleMaxH=ruleOf(s,p.contract).maxH;
+   const overTag=totH>ruleMaxH?` <span class="over-tag" title="Supera regla semanal (${totH}/${ruleMaxH} h)">+${totH-ruleMaxH}h ⚠</span>`:'';
    body.push(`<tr><th>${esc(p.name)}${dayH?` <small class="muted">${dayH}h</small>`:''}${overTag}</th>${cells.join('')}</tr>`);
   }
  }
