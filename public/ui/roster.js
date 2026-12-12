@@ -1,4 +1,4 @@
-import {days,clock} from '../domain/week.js';
+import {days,clock,hours,overlaps} from '../domain/week.js';
 const defaults=[{"name":"Cajeros","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Barreros","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Cocina","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Apoyo","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Heladores","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Anfitriones","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]}];
 export const palette=['#0f766e','#b45309','#be123c','#1d4ed8','#7e22ce','#15803d','#0369a1','#c2410c','#0e7490','#a21caf'];
 const months=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -31,6 +31,7 @@ export function weekMeta(startIso='2026-12-07'){
   :`${a.getUTCDate()} ${months[a.getUTCMonth()]} – ${b.getUTCDate()} ${months[b.getUTCMonth()]} ${b.getUTCFullYear()}`;
  return {startIso,dates,label};
 }
+const ruleOf=(s,c)=>s.rules?.[c]||{minH:30,maxH:30,minD:4,maxD:5,lengths:[4,5,6,8]};
 export function gridRows(s){
  const rows=[];
  for(const area of sections(s)){
@@ -41,7 +42,9 @@ export function gridRows(s){
  const dayLists=days.map((_,d)=>s.shifts.filter(t=>t.d===d&&t.p===p.id).sort((x,y)=>x.a-y.a));
  const cells=dayLists.map(list=>list.map(t=>clock(t.a)+'–'+clock(t.b)+(t.sec!==area.name?' · '+t.sec:'')));
  const secColors=dayLists.map(list=>list[0]?sectionColor(s,list[0].sec):'');
- rows.push({id:p.id,name:p.name,cells,secColors});
+ const conflicts=dayLists.map(list=>list.some(t=>s.classes.some(c=>c.p===p.id&&overlaps(c,t))));
+ const totalH=hours(s,p.id),r=ruleOf(s,p.contract),overH=totalH>r.maxH?totalH-r.maxH:0;
+ rows.push({id:p.id,name:p.name,cells,secColors,conflicts,totalH,maxH:r.maxH,overH});
  }}
  return rows;
 }
@@ -50,18 +53,18 @@ export function roster(s,area='',editable=false,startIso='2026-12-07'){
  const visible=area?{...s,people:s.people.filter(p=>p.skills[0]===area)}:s;
  const rows=gridRows(visible),head=days.map((d,i)=>d.slice(0,3)+' '+String(w.dates[i].getUTCDate()).padStart(2,'0'));
  const copyBtn=editable&&!s.shifts.length?'<button type="button" class="soft" data-op="copy-prev-week">Copiar semana anterior</button>':'';
- const legend='<div class="legend">'+sections(s).map(z=>`<span class="pill sec-badge" style="--sec:${esc(sectionColor(s,z.name))}">${esc(z.name)}</span>`).join('')+'</div>';
- return '<section class="panel"><div class="line"><h2>Nómina semanal</h2><div class="actions">'+copyBtn+'<button data-op="png">PNG de la semana</button></div></div><div class="roster-tools"><span>'+w.label+' · '+visible.people.length+' empleados'+(editable?' · Pulsa un cuadro para asignar o editar':'')+'</span><label>Sección <select id="roster-area"><option value="">Todas</option>'+sections(s).map(z=>'<option '+(z.name===area?'selected':'')+'>'+esc(z.name)+'</option>').join('')+'</select></label></div>'+legend+'<div class="scrollgrid" tabindex="0" role="region" aria-label="Nómina semanal"><table><thead><tr><th>Empleado</th>'+head.map(d=>'<th>'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>r.area?'<tr><th class="group sec-badge" style="--sec:'+esc(r.color)+'" colspan="8">'+esc(r.area)+'</th></tr>':'<tr><th>'+esc(r.name)+'</th>'+r.cells.map((c,d)=>{const content=c.map(esc).join('<br>')||'—';const col=r.secColors[d];return '<td class="'+(c.length?'work sec-cell':'off')+'"'+(col?' style="--sec:'+esc(col)+'"':'')+'>'+(editable?'<button type="button" class="cell-btn" data-cell="'+esc(r.id)+'|'+d+'" aria-label="Asignar o editar turno de '+esc(r.name)+' el '+days[d]+'">'+content+'</button>':content)+'</td>'}).join('')+'</tr>').join('')+(rows.length?'':'<tr><td colspan="8">Sin empleados en esta sección.</td></tr>')+'</tbody></table></div></section>';
+ const legend='<div class="legend">'+sections(s).map(z=>`<span class="pill sec-badge" style="--sec:${esc(sectionColor(s,z.name))}">${esc(z.name)}</span>`).join('')+'<span class="pill conflict-tag">⚠ Cruce clase/turno</span></div>';
+ return '<section class="panel"><div class="line"><h2>Nómina semanal</h2><div class="actions">'+copyBtn+'<button data-op="png">PNG de la semana</button></div></div><div class="roster-tools"><span>'+w.label+' · '+visible.people.length+' empleados'+(editable?' · Pulsa un cuadro para asignar o editar':'')+'</span><label>Sección <select id="roster-area"><option value="">Todas</option>'+sections(s).map(z=>'<option '+(z.name===area?'selected':'')+'>'+esc(z.name)+'</option>').join('')+'</select></label></div>'+legend+'<div class="scrollgrid" tabindex="0" role="region" aria-label="Nómina semanal"><table><thead><tr><th>Empleado</th>'+head.map(d=>'<th>'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>r.area?'<tr><th class="group sec-badge" style="--sec:'+esc(r.color)+'" colspan="8">'+esc(r.area)+'</th></tr>':'<tr><th>'+esc(r.name)+(r.overH?' <span class="over-tag" title="Supera regla ('+r.totalH+'/'+r.maxH+' h)">+'+r.overH+'h ⚠</span>':'')+'</th>'+r.cells.map((c,d)=>{const bad=r.conflicts[d],content=(c.map(esc).join('<br>')||'—')+(bad?'<span class="conflict-label">⚠ Cruce clase</span>':'');const col=r.secColors[d];const tdCls=c.length?(bad?'work conflict-overlap':'work sec-cell'):'off';return '<td class="'+tdCls+'"'+(col&&!bad?' style="--sec:'+esc(col)+'"':'')+'>'+(editable?'<button type="button" class="cell-btn" data-cell="'+esc(r.id)+'|'+d+'" aria-label="Asignar o editar turno de '+esc(r.name)+' el '+days[d]+'">'+content+'</button>':content)+'</td>'}).join('')+'</tr>').join('')+(rows.length?'':'<tr><td colspan="8">Sin empleados en esta sección.</td></tr>')+'</tbody></table></div></section>';
 }
 export async function exportPng(s,startIso='2026-12-07'){
  const w=weekMeta(startIso),rows=gridRows(s),cell=188,left=240,width=left+7*cell;
- const height=r=>r.area?34:Math.max(42,12+20*Math.max(...r.cells.map(c=>c.length)));
+ const height=r=>r.area?34:Math.max(42,12+20*Math.max(...r.cells.map((c,i)=>c.length+(r.conflicts[i]?1:0))));
  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=106+rows.reduce((n,r)=>n+height(r),0)+36;
  const c=canvas.getContext('2d');c.textBaseline='middle';
  function box(x,y,w,h,bg,txt,color='#10231e',bold=false){c.fillStyle=bg;c.fillRect(x,y,w-1,h-1);c.fillStyle=color;c.font=(bold?'bold ':'')+'16px system-ui';c.fillText(txt,x+8,y+h/2,w-16)}
  c.fillStyle='#94a8a0';c.fillRect(0,0,width,canvas.height);box(0,0,width,64,'#124942','TurnoListo   /   Semana del '+w.label,'#fff',true);
  box(0,64,left,42,'#d2dee3','NÓMINA');days.forEach((d,i)=>box(left+i*cell,64,cell,42,'#d2dee3',d+' '+w.dates[i].getUTCDate(),'#10231e',true));
- let y=106;for(const r of rows){const h=height(r);if(r.area)box(0,y,width,h,r.color,r.area.toUpperCase(),contrastInk(r.color),true);else{box(0,y,left,h,'#f3f5ed',r.name,'#10231e',true);r.cells.forEach((list,i)=>{const x=left+i*cell,col=r.secColors[i];box(x,y,cell,h,list.length?tintHex(col,0.16):'#dce5ec',list.length?'':'—');if(list.length){c.fillStyle=col;c.fillRect(x,y,6,h-1)}list.forEach((v,j)=>{c.fillStyle='#10231e';c.fillText(v,x+12,y+h/2+(j-(list.length-1)/2)*20,cell-18)})})}y+=h}
+ let y=106;for(const r of rows){const h=height(r);if(r.area)box(0,y,width,h,r.color,r.area.toUpperCase(),contrastInk(r.color),true);else{box(0,y,left,h,r.overH?'#fef3c7':'#f3f5ed',r.name+(r.overH?' (+'+r.overH+'h)':''),r.overH?'#92400e':'#10231e',true);r.cells.forEach((list,i)=>{const x=left+i*cell,col=r.secColors[i],bad=r.conflicts[i];if(bad){box(x,y,cell,h,'#fee2e2','');c.save();c.beginPath();c.rect(x,y,cell-1,h-1);c.clip();c.strokeStyle='#fde68a';c.lineWidth=8;for(let s2=-h;s2<cell+h;s2+=20){c.beginPath();c.moveTo(x+s2,y);c.lineTo(x+s2+h,y+h);c.stroke()}c.restore();c.strokeStyle='#b91c1c';c.lineWidth=3;c.strokeRect(x+1.5,y+1.5,cell-4,h-4)}else{box(x,y,cell,h,list.length?tintHex(col,0.16):'#dce5ec',list.length?'':'—');if(list.length){c.fillStyle=col;c.fillRect(x,y,6,h-1)}}const lines=bad?[...list,'⚠ CRUCE CLASE']:list;lines.forEach((v,j)=>{c.fillStyle=bad?'#7f1d1d':'#10231e';c.font=(bad?'bold ':'')+'16px system-ui';c.fillText(v,x+12,y+h/2+(j-(lines.length-1)/2)*20,cell-18)})})}y+=h}
  box(0,y,width,36,'#edf1e7','—  Sin turno asignado');const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('No se pudo generar el PNG.');const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='TurnoListo-'+w.startIso+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
 }
 export function dayTimeline(s,day,area='',startIso='2026-12-07'){
@@ -92,8 +95,9 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
      const span=Math.round((end-slot)*2);
      const conflict=classes.some(c=>c.a<sh.b&&sh.a<c.b);
      const col=sectionColor(s,sh.sec);
-     const label=clock(sh.a)+' - '+clock(sh.b)+(sh.sec!==areaObj.name?' · '+esc(sh.sec):'')+(conflict?' ⚠':'');
-     cells.push(`<td colspan="${span}" class="work sec-cell${conflict?' day-conflict':''}" style="--sec:${esc(col)}"><button type="button" class="cell-btn" data-cell="${esc(p.id)}|${day}" title="${esc(p.name)}: ${clock(sh.a)} - ${clock(sh.b)} (${esc(sh.sec)})${conflict?' · Choca con clase':''}">${label}</button></td>`);
+     const label=clock(sh.a)+' - '+clock(sh.b)+(sh.sec!==areaObj.name?' · '+esc(sh.sec):'')+(conflict?' ⚠ Clase':'');
+     const tdCls=conflict?'work conflict-overlap':'work sec-cell';
+     cells.push(`<td colspan="${span}" class="${tdCls}"${conflict?'':` style="--sec:${esc(col)}"`}><button type="button" class="cell-btn" data-cell="${esc(p.id)}|${day}" title="${esc(p.name)}: ${clock(sh.a)} - ${clock(sh.b)} (${esc(sh.sec)})${conflict?' · ⚠ Solapado con clase':''}">${label}</button></td>`);
      slot=end;
      continue;
     }
@@ -111,11 +115,12 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
     cells.push(`<td class="class-off ${halfCls}"><button type="button" class="cell-btn class-empty" data-cell="${esc(p.id)}|${day}|${slot}" title="Asignar desde ${clock(slot)}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}"></button></td>`);
     slot+=0.5;
    }
-   const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0);
-   body.push(`<tr><th>${esc(p.name)}${dayH?` <small class="muted">${dayH}h</small>`:''}</th>${cells.join('')}</tr>`);
+   const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0),totH=hours(s,p.id),maxH=ruleOf(s,p.contract).maxH;
+   const overTag=totH>maxH?` <span class="over-tag" title="Supera regla semanal (${totH}/${maxH} h)">+${totH-maxH}h ⚠</span>`:'';
+   body.push(`<tr><th>${esc(p.name)}${dayH?` <small class="muted">${dayH}h</small>`:''}${overTag}</th>${cells.join('')}</tr>`);
   }
  }
- return `<section class="panel"><div class="line"><h2>Horario del ${days[day].toLowerCase()} ${dateNum}</h2><label>Sección <select id="roster-area"><option value="">Todas</option>${sections(s).map(z=>`<option ${z.name===area?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label></div><div class="day-pills" role="group" aria-label="Elegir día">${dayTabs}</div><div class="legend"><span class="pill">Turno (color de sección)</span><span class="pill class-tag">Clase</span><span class="pill off-tag">Libre (pulsa para asignar)</span></div><div class="scrollgrid daygrid" tabindex="0" role="region" aria-label="Ocupación por hora del ${days[day]}"><table><thead><tr><th>Empleado</th>${headHours}</tr></thead><tbody>${body.join('')||`<tr><td colspan="${totalCols+1}">Sin empleados en esta sección.</td></tr>`}</tbody></table></div></section>`;
+ return `<section class="panel"><div class="line"><h2>Horario del ${days[day].toLowerCase()} ${dateNum}</h2><label>Sección <select id="roster-area"><option value="">Todas</option>${sections(s).map(z=>`<option ${z.name===area?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label></div><div class="day-pills" role="group" aria-label="Elegir día">${dayTabs}</div><div class="legend"><span class="pill">Turno (color de sección)</span><span class="pill class-tag">Clase</span><span class="pill conflict-tag">⚠ Cruce turno/clase</span><span class="pill off-tag">Libre (pulsa para asignar)</span></div><div class="scrollgrid daygrid" tabindex="0" role="region" aria-label="Ocupación por hora del ${days[day]}"><table><thead><tr><th>Empleado</th>${headHours}</tr></thead><tbody>${body.join('')||`<tr><td colspan="${totalCols+1}">Sin empleados en esta sección.</td></tr>`}</tbody></table></div></section>`;
 }
 export function classGrid(blocks){
  const indexed=blocks.map((b,i)=>({...b,i}));

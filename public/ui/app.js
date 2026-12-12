@@ -42,7 +42,7 @@ function daily(){
  dayTimeline(s,day,rosterArea,w.startIso)+
  `<details class="panel"><summary>Resumen en tarjetas del ${days[day].toLowerCase()} (${all.length} turnos)</summary><section class="side grid">`+(all.map(t=>{
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
- return `<div class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}</div>`;
+ return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':''}</div>`;
  }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
  '<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+
  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
@@ -65,9 +65,11 @@ function team(){
  const s=data.state;
  const rows=s.people.map(p=>{
  const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
- const ok=h>=r.minH&&h<=r.maxH&&d>=r.minD&&d<=r.maxD&&work.every(t=>r.lengths.includes(t.b-t.a));
+ const hasConflict=work.some(t=>s.classes.some(c=>c.p===p.id&&overlaps(c,t)));
+ const ok=!hasConflict&&h>=r.minH&&h<=r.maxH&&d>=r.minD&&d<=r.maxD&&work.every(t=>r.lengths.includes(t.b-t.a));
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
- return '<article class="card person-card sec-card" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p><div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
+ const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
+ return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
  });
  return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
 }
@@ -126,15 +128,32 @@ function openShiftModal(pid,d,editId,startHint){
  function validate(){
   const a=Number(form.a.value),b=Number(form.b.value),dur=b-a,sec=form.section.value;
   const cand={id:editId||'new',p:pid,sec,d,a,b};
-  let err='';
+  let err='';const warns=[];
   if(dur<=0)err='La hora de salida debe ser posterior a la entrada.';
-  else if(!r.lengths.includes(dur))err=`Duración: ${dur} h · ${contractLabels[p.contract]||p.contract} requiere ${r.lengths.join(', ')} h.`;
-  else if(baseH+dur>r.maxH)err=`Supera el máximo semanal (${baseH+dur}/${r.maxH} h).`;
-  else if(dayClasses.some(c=>overlaps(c,cand)))err='Choca con horario de clases.';
   else if(otherShifts.some(t=>overlaps(t,cand)))err='Choca con otro turno del día.';
-  else if(new Set([...s.shifts.filter(t=>t.p===pid&&t.id!==editId),cand].map(t=>t.d)).size>r.maxD)err=`Supera el máximo de días (${r.maxD}).`;
-  status.textContent=err||`Duración: ${dur} h · Válido`;
-  status.className=err?'danger':'muted';
+  if(!err){
+   if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de las reglas (${r.lengths.join(', ')} h).`);
+   if(baseH+dur>r.maxH)warns.push(`Supera el máximo semanal (${baseH+dur}/${r.maxH} h · +${baseH+dur-r.maxH} h extra).`);
+   const usedDays=new Set([...s.shifts.filter(t=>t.p===pid&&t.id!==editId),cand].map(t=>t.d)).size;
+   if(usedDays>r.maxD)warns.push(`Supera el máximo de días (${usedDays}/${r.maxD}).`);
+   const classHits=dayClasses.filter(c=>overlaps(c,cand)).map(c=>`${clock(c.a)}–${clock(c.b)}`);
+   if(classHits.length)warns.push(`Se solapa con clase (${classHits.join(', ')}).`);
+  }
+  if(err){
+   status.textContent=err;status.className='danger';
+   submit.textContent=editing?'Guardar cambios':'Asignar turno';
+   submit.className='';
+  }else if(warns.length){
+   status.innerHTML=warns.map(w=>`<div>⚠ ${safe(w)}</div>`).join('');
+   status.className='modal-alert';
+   submit.textContent=editing?'Guardar con alerta':'Asignar con alerta';
+   submit.className='warn-btn';
+  }else{
+   status.textContent=`Duración: ${dur} h · Válido`;
+   status.className='muted';
+   submit.textContent=editing?'Guardar cambios':'Asignar turno';
+   submit.className='';
+  }
   submit.disabled=Boolean(err);
  }
  form.onchange=validate;
