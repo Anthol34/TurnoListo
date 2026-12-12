@@ -122,7 +122,7 @@ declare s jsonb:='{
    "skills": [
     "Anfitriona"
    ],
-   "contract": "PT"
+   "contract": "75"
   },
   {
    "id": "enrique",
@@ -1083,6 +1083,18 @@ declare s jsonb:='{
    "minH": 20,
    "maxH": 20,
    "minD": 3,
+   "maxD": 5,
+   "lengths": [
+    4,
+    5,
+    6,
+    8
+   ]
+  },
+  "75": {
+   "minH": 30,
+   "maxH": 30,
+   "minD": 4,
    "maxD": 5,
    "lengths": [
     4,

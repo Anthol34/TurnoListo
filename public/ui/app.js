@@ -1,7 +1,7 @@
 import {weeklyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
 import {roster,dayTimeline,classGrid,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
-import {sectionForm,employeeForm} from './manage.js';
+import {sectionForm,employeeForm,contractOrder,contractLabels} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
 import {openRoom,action,weekStart} from '../data/room.js';
 
@@ -13,6 +13,7 @@ const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'
 const opts=(items,sel)=>items.map(([v,n])=>`<option value="${safe(v)}" ${String(v)===String(sel)?'selected':''}>${safe(n)}</option>`).join('');
 const person=id=>data.state.people.find(p=>p.id===id);
 const name=id=>person(id)?.name||'';
+const ruleOf=(s,c)=>s.rules[c]||{minH:30,maxH:30,minD:4,maxD:5,lengths:[4,5,6,8]};
 const badge=(s,w=false)=>`<span class="pill ${w?'warm':''}">${safe(s)}</span>`;
 const button=(op,label,id='',soft=false)=>`<button type="button" data-op="${op}" data-id="${safe(id)}" class="${soft?'soft':''}">${label}</button>`;
 const slot=t=>`${days[t.d]} · ${clock(t.a)}–${clock(t.b)}`;
@@ -58,15 +59,14 @@ function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
 function team(){
  const s=data.state;
  const rows=s.people.map(p=>{
- const work=s.shifts.filter(t=>t.p===p.id),r=s.rules[p.contract],h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
+ const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
  const ok=h>=r.minH&&h<=r.maxH&&d>=r.minD&&d<=r.maxD&&work.every(t=>r.lengths.includes(t.b-t.a));
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
- return '<article class="card person-card sec-card" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+badge(ok?'En rango':'Revisar',!ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(p.contract==='FT'?'Completo':'Parcial')+' · '+h+' / '+r.maxH+' h · '+d+' días</p><div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
+ return '<article class="card person-card sec-card" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+badge(ok?'En rango':'Revisar',!ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p><div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
  });
  return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
 }
-function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+Object.entries(data.state.rules).map(([key,r])=>
- `<form class="panel" data-rule="${key}"><h2>${key==='PT'?'Medio tiempo':'Tiempo completo'}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
+function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
 function classes(){
  const s=data.state;
  if(!s.people.length)return title('Clases','Añade empleados primero en Equipo.','0 franjas');
@@ -97,7 +97,7 @@ async function save(op,args={}){
 function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h,clock(h)]);return out}
 function openShiftModal(pid,d,editId,startHint){
  const s=data.state,p=person(pid);if(!p)return;
- const r=s.rules[p.contract],skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
+ const r=ruleOf(s,p.contract),skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
  const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>x.a-y.a);
  if(editId===undefined&&startHint===undefined&&dayShifts.length)editId=dayShifts[0].id;
@@ -114,7 +114,7 @@ function openShiftModal(pid,d,editId,startHint){
  }
  const defaultB=editing?editing.b:Math.min(24,defaultA+dur0);
  const existingHtml=dayShifts.length?`<div class="modal-shifts">${dayShifts.map(t=>`<div class="line row"><span>${clock(t.a)}–${clock(t.b)} · ${safe(t.sec)}</span><span class="actions">${editing?.id===t.id?'<small class="muted">Editando</small>':`<button type="button" class="soft" data-edit-shift="${safe(t.id)}">Editar</button>`}<button type="button" class="soft danger" data-del-shift="${safe(t.id)}">Quitar</button></span></div>`).join('')}</div>`:'';
- modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${p.contract==='FT'?'Tiempo completo':'Medio tiempo'} · Duración permitida: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${existingHtml}${dayClasses.length?`<p class="danger">Clases hoy: ${dayClasses.map(c=>`${clock(c.a)}–${clock(c.b)}`).join(', ')}</p>`:''}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),editing?editing.sec:skills[0])}</select></label><label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">${editing?'Guardar cambios':'Asignar turno'}</button>${editing?'<button type="button" class="soft" id="modal-new">Nuevo</button>':''}<button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
+ modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${contractLabels[p.contract]||p.contract} · Duración permitida: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${existingHtml}${dayClasses.length?`<p class="danger">Clases hoy: ${dayClasses.map(c=>`${clock(c.a)}–${clock(c.b)}`).join(', ')}</p>`:''}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),editing?editing.sec:skills[0])}</select></label><label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">${editing?'Guardar cambios':'Asignar turno'}</button>${editing?'<button type="button" class="soft" id="modal-new">Nuevo</button>':''}<button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
  const form=modal.querySelector('#modal-assign'),status=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]');
  const otherShifts=dayShifts.filter(t=>t.id!==editId);
  const baseH=hours(s,pid)-(editing?editing.b-editing.a:0);
@@ -123,7 +123,7 @@ function openShiftModal(pid,d,editId,startHint){
   const cand={id:editId||'new',p:pid,sec,d,a,b};
   let err='';
   if(dur<=0)err='La hora de salida debe ser posterior a la entrada.';
-  else if(!r.lengths.includes(dur))err=`Duración: ${dur} h · ${p.contract==='FT'?'Tiempo completo requiere':'Medio tiempo requiere'} ${r.lengths.join(', ')} h.`;
+  else if(!r.lengths.includes(dur))err=`Duración: ${dur} h · ${contractLabels[p.contract]||p.contract} requiere ${r.lengths.join(', ')} h.`;
   else if(baseH+dur>r.maxH)err=`Supera el máximo semanal (${baseH+dur}/${r.maxH} h).`;
   else if(dayClasses.some(c=>overlaps(c,cand)))err='Choca con horario de clases.';
   else if(otherShifts.some(t=>overlaps(t,cand)))err='Choca con otro turno del día.';
