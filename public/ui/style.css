@@ -783,6 +783,12 @@ input[type="color"] {
   gap: 3px;
 }
 
+.status-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .person-card p {
   margin: 0;
   font-size: .83rem;
