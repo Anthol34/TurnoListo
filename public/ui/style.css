@@ -579,39 +579,65 @@ input[type="color"] {
 }
 
 .classgrid table {
-  min-width: 540px;
+  min-width: 580px;
+  border-color: #d0d7d3;
 }
 
 .classgrid td,
 .classgrid th {
-  padding: 2px 4px;
+  padding: 2px 5px;
   font-size: .76rem;
+  border-color: #d4dcd7;
 }
 
-.classgrid th:first-child {
-  width: 54px;
+.classgrid thead th {
+  background: #f4f6f4;
+  color: #1d2b26;
+  font-weight: 700;
+}
+
+.classgrid th:first-child:not(.group) {
+  width: 96px;
+  white-space: nowrap;
+  text-align: center;
+  background: #f4f6f4;
+  color: #52635c;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
+.class-off {
+  background: #ffffff;
+}
+
+.class-empty {
+  min-block-size: 22px;
+}
+
 .class-block {
-  background: #ffe4b6;
-  color: #5c3906;
-  border-left: 4px solid #c27803 !important;
+  background: #efe4d6;
+  color: #1f2824;
+  border: 2px solid #9e9384 !important;
   font-weight: 700;
   vertical-align: middle;
+}
+
+.class-block.class-alt {
+  background: #e4e8f0;
+  border-color: #7d899a !important;
 }
 
 .class-item {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .class-del {
-  background: rgba(92, 57, 6, .14);
-  color: #5c3906;
+  background: rgba(31, 40, 36, .12);
+  color: #1f2824;
   padding: 0 5px;
   min-inline-size: 20px;
   min-block-size: 20px;

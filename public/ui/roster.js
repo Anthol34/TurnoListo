@@ -118,31 +118,32 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
 }
 export function classGrid(blocks){
  const indexed=blocks.map((b,i)=>({...b,i}));
- const step=0.5;
  const minH=Math.max(0,Math.min(7,...indexed.map(b=>Math.floor(b.a))));
- const maxH=Math.min(24,Math.max(22,...indexed.map(b=>Math.ceil(b.b))));
+ const maxH=Math.min(24,Math.max(21,...indexed.map(b=>Math.ceil(b.b))));
+ const shortDays=['Lu','Ma','Mi','Ju','Vi','Sá','Do'];
  const skip=Array(7).fill(0),placed=new Set(),rows=[];
- for(let h=minH;h<maxH;h+=step){
+ for(let h=minH;h<maxH;h+=1){
   const tds=[];
   for(let d=0;d<7;d++){
    if(skip[d]>0){skip[d]--;continue}
-   const match=indexed.find(b=>!placed.has(b.i)&&b.d===d&&b.a>=h&&b.a<h+step);
+   const match=indexed.find(b=>!placed.has(b.i)&&b.d===d&&Math.floor(b.a)===h);
    if(match){
     placed.add(match.i);
-    let span=Math.max(1,Math.round((Math.min(maxH,match.b)-h)/step));
-    const next=indexed.find(b=>!placed.has(b.i)&&b.d===d&&b.a>h);
-    if(next)span=Math.min(span,Math.max(1,Math.floor((next.a-h)/step)));
+    let span=Math.max(1,Math.ceil(Math.min(maxH,match.b))-h);
+    const next=indexed.find(b=>!placed.has(b.i)&&b.d===d&&Math.floor(b.a)>h);
+    if(next)span=Math.min(span,Math.max(1,Math.floor(next.a)-h));
     skip[d]=span-1;
-    tds.push(`<td rowspan="${span}" class="class-block"><div class="class-item"><span>${clock(match.a)}–${clock(match.b)}</span><button type="button" class="class-del" data-op="remove-class" data-id="${match.i}" aria-label="Quitar clase ${days[d]} ${clock(match.a)}–${clock(match.b)}" title="Quitar">×</button></div></td>`);
+    const alt=match.i%2?' class-alt':'';
+    tds.push(`<td rowspan="${span}" class="class-block${alt}"><div class="class-item"><span>${clock(match.a)} - ${clock(match.b)}</span><button type="button" class="class-del" data-op="remove-class" data-id="${match.i}" aria-label="Quitar clase ${days[d]} ${clock(match.a)}–${clock(match.b)}" title="Quitar">×</button></div></td>`);
    }else{
-    tds.push(`<td class="off"><button type="button" class="cell-btn cell-free" data-class-slot="${d}|${h}" aria-label="Elegir ${days[d]} desde ${clock(h)}">·</button></td>`);
+    tds.push(`<td class="class-off"><button type="button" class="cell-btn class-empty" data-class-slot="${d}|${h}" aria-label="Elegir ${days[d]} ${clock(h)} - ${clock(h+1)}"></button></td>`);
    }
   }
-  rows.push(`<tr><th>${clock(h)}</th>${tds.join('')}</tr>`);
+  rows.push(`<tr><th>${clock(h)} - ${clock(h+1)}</th>${tds.join('')}</tr>`);
  }
  const extra=indexed.filter(b=>!placed.has(b.i));
- const extraHtml=extra.length?`<div class="legend">${extra.map(b=>`<span class="pill warm">${days[b.d].slice(0,3)} ${clock(b.a)}–${clock(b.b)} <button type="button" class="class-del" data-op="remove-class" data-id="${b.i}" aria-label="Quitar">×</button></span>`).join('')}</div>`:'';
- return `<div class="scrollgrid classgrid" tabindex="0" role="region" aria-label="Horario universitario semanal"><table><thead><tr><th>Hora</th>${days.map(d=>`<th>${d.slice(0,3)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${extraHtml}`;
+ const extraHtml=extra.length?`<div class="legend">${extra.map(b=>`<span class="pill warm">${days[b.d].slice(0,3)} ${clock(b.a)} - ${clock(b.b)} <button type="button" class="class-del" data-op="remove-class" data-id="${b.i}" aria-label="Quitar">×</button></span>`).join('')}</div>`:'';
+ return `<div class="scrollgrid classgrid" tabindex="0" role="region" aria-label="Horario universitario semanal"><table><thead><tr><th></th>${shortDays.map(d=>`<th>${d}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${extraHtml}`;
 }
 export function staffing(s,day){
  return sections(s).filter(z=>z.days.includes(day)).map(z=>{
