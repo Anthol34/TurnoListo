@@ -1,5 +1,5 @@
 import {weeklyPlan} from '../domain/planner.js';
-import {roster,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
+import {roster,dayTimeline,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
 import {openRoom,action,weekStart} from '../data/room.js';
@@ -35,12 +35,13 @@ function coverage(){
  }).join('')+'</section><section class="panel"><div class="line"><h2>Dotación del '+days[day].toLowerCase()+'</h2><label>Día<select id="day">'+opts(days.map((n,i)=>[i,n]),day)+'</select></label></div>'+staffing(s,day)+'</section>'+button('read','Actualizar', '',true);
 }
 function week(){
- const s=data.state, all=s.shifts.filter(t=>t.d===day).sort((a,b)=>a.a-b.a);
- return title('Semana de turnos','Consulta los turnos por día o arma la semana completa.',s.shifts.length+' turnos')+
- `<label>Día<select id="day">${opts(days.map((n,i)=>[i,n]),day)}</select></label><section class="side grid">`+all.map(t=>{
+ const s=data.state, all=s.shifts.filter(t=>t.d===day).sort((a,b)=>a.a-b.a),w=weekMeta(weekStart());
+ return title('Semana de turnos','Visualiza las horas ocupadas por cada persona en el día o arma la semana completa.',s.shifts.length+' turnos')+
+ dayTimeline(s,day,rosterArea,w.startIso)+
+ `<details class="panel"><summary>Resumen en tarjetas del ${days[day].toLowerCase()} (${all.length} turnos)</summary><section class="side grid">`+(all.map(t=>{
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
-  return `<div class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}</div>`;
- }).join('')+(all.length?'':'<p>Sin turnos este día.</p>')+'</section>'+
+ return `<div class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}</div>`;
+ }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
  '<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+
  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
 }
@@ -92,16 +93,16 @@ async function save(op,args={}){
  finally{busy=false;app.inert=false;app.removeAttribute('aria-busy');notice.classList.remove('pending');if(trigger?.isConnected){trigger.textContent=old;trigger.disabled=false}}
 }
 function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h,clock(h)]);return out}
-function openShiftModal(pid,d,editId){
+function openShiftModal(pid,d,editId,startHint){
  const s=data.state,p=person(pid);if(!p)return;
  const r=s.rules[p.contract],skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
  const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>x.a-y.a);
- if(editId===undefined&&dayShifts.length)editId=dayShifts[0].id;
+ if(editId===undefined&&startHint===undefined&&dayShifts.length)editId=dayShifts[0].id;
  const editing=editId?dayShifts.find(t=>t.id===editId):null;
  const dur0=r.lengths[0]||8;
- let defaultA=editing?editing.a:12;
- if(!editing&&(dayShifts.length||dayClasses.length)){
+ let defaultA=editing?editing.a:(startHint!==undefined?startHint:12);
+ if(!editing&&startHint===undefined&&(dayShifts.length||dayClasses.length)){
   const order=[...Array.from({length:Math.max(0,(24-dur0-12)*2+1)},(_,i)=>12+i*0.5),...Array.from({length:10},(_,i)=>7+i*0.5)];
   for(const h of order){
    if(h+dur0>24)continue;
@@ -148,7 +149,7 @@ async function switchWeek(targetIso){
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
- if(b.dataset.cell){const [pid,d]=b.dataset.cell.split('|');openShiftModal(pid,Number(d));return}
+ if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));

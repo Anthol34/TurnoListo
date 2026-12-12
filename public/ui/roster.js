@@ -64,6 +64,59 @@ export async function exportPng(s,startIso='2026-12-07'){
  let y=106;for(const r of rows){const h=height(r);if(r.area)box(0,y,width,h,r.color,r.area.toUpperCase(),contrastInk(r.color),true);else{box(0,y,left,h,'#f3f5ed',r.name,'#10231e',true);r.cells.forEach((list,i)=>{const x=left+i*cell,col=r.secColors[i];box(x,y,cell,h,list.length?tintHex(col,0.16):'#dce5ec',list.length?'':'—');if(list.length){c.fillStyle=col;c.fillRect(x,y,6,h-1)}list.forEach((v,j)=>{c.fillStyle='#10231e';c.fillText(v,x+12,y+h/2+(j-(list.length-1)/2)*20,cell-18)})})}y+=h}
  box(0,y,width,36,'#edf1e7','—  Sin turno asignado');const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('No se pudo generar el PNG.');const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='TurnoListo-'+w.startIso+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
 }
+export function dayTimeline(s,day,area='',startIso='2026-12-07'){
+ const w=weekMeta(startIso),dateNum=String(w.dates[day].getUTCDate()).padStart(2,'0');
+ const visible=area?s.people.filter(p=>p.skills[0]===area):s.people;
+ const dayShiftsAll=s.shifts.filter(t=>t.d===day),dayClassesAll=s.classes.filter(c=>c.d===day);
+ const minH=Math.max(0,Math.min(7,...dayShiftsAll.map(t=>Math.floor(t.a)),...dayClassesAll.map(c=>Math.floor(c.a))));
+ const maxH=Math.min(24,Math.max(24,...dayShiftsAll.map(t=>Math.ceil(t.b)),...dayClassesAll.map(c=>Math.ceil(c.b))));
+ const totalCols=(maxH-minH)*2;
+ const headHours=Array.from({length:maxH-minH},(_,i)=>`<th colspan="2">${String(minH+i).padStart(2,'0')}</th>`).join('');
+ const body=[];
+ for(const areaObj of sections(s)){
+  const people=visible.filter(p=>p.skills[0]===areaObj.name);
+  if(!people.length)continue;
+  body.push(`<tr><th class="group sec-badge" style="--sec:${esc(sectionColor(s,areaObj.name))}" colspan="${totalCols+1}">${esc(areaObj.name)}</th></tr>`);
+  for(const p of people){
+   const shifts=dayShiftsAll.filter(t=>t.p===p.id).sort((a,b)=>a.a-b.a);
+   const classes=dayClassesAll.filter(c=>c.p===p.id).sort((a,b)=>a.a-b.a);
+   const cells=[];
+   let slot=minH;
+   while(slot<maxH){
+    const sh=shifts.find(t=>t.a<slot+0.5&&t.b>slot);
+    if(sh){
+     let end=Math.min(maxH,Math.max(slot+0.5,Math.ceil(sh.b*2)/2));
+     const next=shifts.find(t=>t!==sh&&t.a>slot);
+     if(next)end=Math.min(end,Math.max(slot+0.5,Math.floor(next.a*2)/2));
+     const span=Math.round((end-slot)*2);
+     const conflict=classes.some(c=>c.a<sh.b&&sh.a<c.b);
+     const col=sectionColor(s,sh.sec);
+     const label=clock(sh.a)+'–'+clock(sh.b)+(sh.sec!==areaObj.name?' · '+esc(sh.sec):'')+(conflict?' ⚠':'');
+     cells.push(`<td colspan="${span}" class="work sec-cell${conflict?' day-conflict':''}" style="--sec:${esc(col)}"><button type="button" class="cell-btn" data-cell="${esc(p.id)}|${day}" title="${esc(p.name)}: ${clock(sh.a)}–${clock(sh.b)} (${esc(sh.sec)})${conflict?' · Choca con clase':''}">${label}</button></td>`);
+     slot=end;
+     continue;
+    }
+    const cl=classes.find(c=>c.a<slot+0.5&&c.b>slot);
+    if(cl){
+     let end=Math.min(maxH,Math.max(slot+0.5,Math.ceil(cl.b*2)/2));
+     const nextSh=shifts.find(t=>t.a>slot);
+     if(nextSh)end=Math.min(end,Math.max(slot+0.5,Math.floor(nextSh.a*2)/2));
+     const span=Math.round((end-slot)*2);
+     cells.push(`<td colspan="${span}" class="day-class" title="Clase: ${clock(cl.a)}–${clock(cl.b)}">${span>=2?'Clase':'Cl.'}</td>`);
+     slot=end;
+     continue;
+    }
+    const nextBusy=[...shifts,...classes].some(x=>x.a<slot+1&&x.b>slot+0.5);
+    const span=(slot%1===0&&slot+1<=maxH&&!nextBusy)?2:1;
+    cells.push(`<td colspan="${span}" class="off"><button type="button" class="cell-btn cell-free" data-cell="${esc(p.id)}|${day}|${slot}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}">·</button></td>`);
+    slot+=span*0.5;
+   }
+   const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0);
+   body.push(`<tr><th>${esc(p.name)}${dayH?` <small class="muted">${dayH}h</small>`:''}</th>${cells.join('')}</tr>`);
+  }
+ }
+ return `<section class="panel"><div class="line"><h2>Ocupación del ${days[day].toLowerCase()} ${dateNum}</h2><div class="roster-tools"><label>Día <select id="day">${days.map((n,i)=>`<option value="${i}" ${i===day?'selected':''}>${n}</option>`).join('')}</select></label><label>Sección <select id="roster-area"><option value="">Todas</option>${sections(s).map(z=>`<option ${z.name===area?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label></div></div><div class="legend"><span class="pill">Turno: color de sección</span><span class="pill warm">Clase</span><span class="pill off-tag">Libre (pulsa para asignar)</span></div><div class="scrollgrid daygrid" tabindex="0" role="region" aria-label="Ocupación por hora del ${days[day]}"><table><thead><tr><th>Empleado</th>${headHours}</tr></thead><tbody>${body.join('')||`<tr><td colspan="${totalCols+1}">Sin empleados en esta sección.</td></tr>`}</tbody></table></div></section>`;
+}
 export function staffing(s,day){
  return sections(s).filter(z=>z.days.includes(day)).map(z=>{
  const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<z.b&&t.b>z.a);

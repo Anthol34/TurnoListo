@@ -534,6 +534,38 @@ input[type="color"] {
   color: #3e524a;
 }
 
+.daygrid table {
+  min-width: 680px;
+}
+
+.daygrid th:not(:first-child),
+.daygrid td {
+  min-width: 17px;
+  padding: 2px 3px;
+}
+
+.day-class {
+  background: #ffe4b6;
+  color: #744b0f;
+  font-size: .72rem;
+  font-weight: 600;
+}
+
+.day-conflict {
+  outline: 2px solid #964723;
+  outline-offset: -2px;
+}
+
+.cell-free {
+  color: #8b9a92;
+  font-weight: 700;
+}
+
+.off-tag {
+  background: #e2e8ee;
+  color: #3e524a;
+}
+
 @media (forced-colors: active) {
   .sec-badge,
   .sec-cell,
@@ -779,6 +811,16 @@ input[type="color"] {
 
   .scrollgrid table {
     min-width: 560px;
+  }
+
+  .daygrid table {
+    min-width: 580px;
+  }
+
+  .daygrid th:not(:first-child),
+  .daygrid td {
+    min-width: 15px;
+    padding: 2px;
   }
 
   .scrollgrid td,
