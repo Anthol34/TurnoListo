@@ -438,7 +438,7 @@ dialog p {
   z-index: 2;
 }
 
-.scrollgrid th:first-child {
+.scrollgrid th:first-child:not(.group) {
   position: sticky;
   left: 0;
   background: #edf2e7;
@@ -453,17 +453,28 @@ dialog p {
 .scrollgrid .group {
   letter-spacing: .04em;
   text-align: left;
-  padding: 4px 7px;
+  padding: 5px 8px;
 }
 
-.sec-badge {
+.work {
+  background: #fffbe6;
+}
+
+.off {
+  background: #e2e8ee;
+  color: #3e524a;
+}
+
+.sec-badge,
+.scrollgrid .group.sec-badge {
   background-color: var(--sec, #185548);
   color: #ffffff;
   font-weight: 700;
 }
 
 @supports (color: color(from red xyz x y z)) and (opacity: sign(1)) {
-  .sec-badge {
+  .sec-badge,
+  .scrollgrid .group.sec-badge {
     --wcag-y-threshold: 0.17913;
     --y: max(0, sign(var(--wcag-y-threshold) - y));
     color: color(from var(--sec, #185548) xyz calc(var(--y) * 0.9505) var(--y) calc(var(--y) * 1.089));
@@ -471,16 +482,18 @@ dialog p {
 }
 
 @supports (color: contrast-color(red)) {
-  .sec-badge {
+  .sec-badge,
+  .scrollgrid .group.sec-badge {
     color: contrast-color(var(--sec, #185548));
   }
 }
 
+.work.sec-cell,
 .sec-cell {
-  background-color: color-mix(in oklab, var(--sec, #185548) 15%, #ffffff);
-  border-left: 4px solid var(--sec, #185548) !important;
+  background-color: color-mix(in oklab, var(--sec, #185548) 26%, #ffffff);
+  border-left: 5px solid var(--sec, #185548) !important;
   color: #10231e;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .sec-card {
@@ -523,15 +536,6 @@ input[type="color"] {
   width: 52px;
   height: 34px;
   cursor: pointer;
-}
-
-.work {
-  background: #fffbe6;
-}
-
-.off {
-  background: #e2e8ee;
-  color: #3e524a;
 }
 
 .daygrid table {
