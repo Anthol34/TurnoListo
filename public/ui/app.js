@@ -1,5 +1,5 @@
 import {weeklyPlan} from '../domain/planner.js';
-import {roster,exportPng,staffing,sections,weekMeta,shiftIso} from './roster.js';
+import {roster,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
 import {openRoom,action,weekStart} from '../data/room.js';
@@ -31,7 +31,7 @@ function coverage(){
  body+=' '+button('deny','Denegar permiso',t.id,true);
  }
  const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
- return `<article class="card"><div class="line"><h2>${safe(name(r.owner))} pide permiso</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p>${safe(t.sec)} · ${t.b-t.a} horas${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
+ return `<article class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h2>${safe(name(r.owner))} pide permiso</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p><span class="pill sec-badge">${safe(t.sec)}</span> · ${t.b-t.a} horas${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
  }).join('')+'</section><section class="panel"><div class="line"><h2>Dotación del '+days[day].toLowerCase()+'</h2><label>Día<select id="day">'+opts(days.map((n,i)=>[i,n]),day)+'</select></label></div>'+staffing(s,day)+'</section>'+button('read','Actualizar', '',true);
 }
 function week(){
@@ -39,7 +39,7 @@ function week(){
  return title('Semana de turnos','Consulta los turnos por día o arma la semana completa.',s.shifts.length+' turnos')+
  `<label>Día<select id="day">${opts(days.map((n,i)=>[i,n]),day)}</select></label><section class="side grid">`+all.map(t=>{
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
- return `<div class="card"><div class="line"><h3>${t.sec}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}</div>`;
+  return `<div class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}</div>`;
  }).join('')+(all.length?'':'<p>Sin turnos este día.</p>')+'</section>'+
  '<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+
  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
@@ -47,7 +47,7 @@ function week(){
 function planPanel(){
  if(proposal===null)return '<p class="muted">Completa automáticamente los huecos de lunes a domingo sin chocar con clases ni reglas.</p><div class="actions">'+button('draft','Rellenar semana automáticamente')+button('read','Actualizar', '',true)+'</div>';
  if(!proposal.length)return '<p role="status">No hay turnos adicionales que encajen en los huecos de la semana con las reglas actuales.</p>'+button('read','Actualizar', '',true);
- return '<form id="plan"><h3>Propuesta semanal ('+proposal.length+' turnos)</h3><p>Marca los turnos que quieres asignar.</p><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d].slice(0,3)+'</strong> · '+safe(name(t.p))+'<br>'+safe(t.sec)+' · '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
+ return '<form id="plan"><h3>Propuesta semanal ('+proposal.length+' turnos)</h3><p>Marca los turnos que quieres asignar.</p><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row sec-card" style="--sec:'+safe(sectionColor(data.state,t.sec))+'"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d].slice(0,3)+'</strong> · '+safe(name(t.p))+'<br><span class="pill sec-badge">'+safe(t.sec)+'</span> '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
 }
 function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:hour(f.a.value),b:hour(f.b.value)};
@@ -58,7 +58,8 @@ function team(){
  const rows=s.people.map(p=>{
  const work=s.shifts.filter(t=>t.p===p.id),r=s.rules[p.contract],h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
  const ok=h>=r.minH&&h<=r.maxH&&d>=r.minD&&d<=r.maxD&&work.every(t=>r.lengths.includes(t.b-t.a));
- return '<article class="card person-card"><div class="line"><strong>'+safe(p.name)+'</strong>'+badge(ok?'En rango':'Revisar',!ok)+'</div><p class="muted">'+safe(p.skills.join(' · '))+'</p><p>'+(p.contract==='FT'?'Completo':'Parcial')+' · '+h+' / '+r.maxH+' h · '+d+' días</p><div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
+ const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
+ return '<article class="card person-card sec-card" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+badge(ok?'En rango':'Revisar',!ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(p.contract==='FT'?'Completo':'Parcial')+' · '+h+' / '+r.maxH+' h · '+d+' días</p><div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
  });
  return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
 }
@@ -146,6 +147,7 @@ async function switchWeek(targetIso){
 }
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
  if(b.dataset.cell){const [pid,d]=b.dataset.cell.split('|');openShiftModal(pid,Number(d));return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
@@ -158,11 +160,11 @@ app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state,weekStart()).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
  if(op==='remove-class'){const list=data.state.classes.filter(c=>c.p===classPersonId).filter((_,i)=>i!==Number(id));return save('classes',{person:classPersonId,blocks:list})}
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
-app.onchange=e=>{if(e.target.id==='class-person'){classPersonId=e.target.value;render();return}if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
+app.onchange=e=>{if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}if(e.target.id==='class-person'){classPersonId=e.target.value;render();return}if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
  if(f.id==='plan'){const chosen=form.getAll('pick').map(i=>proposal[Number(i)]);if(!chosen.length)throw Error('Selecciona al menos un turno.');return save('plan',{expected:data.state,plan:chosen})}
- if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number)});
+ if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number),color:fields.color});
  if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
  if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{person:classPersonId,blocks:parseClasses(await fields.file.text())})}
  if(f.id==='block'){const cur=data.state.classes.filter(c=>c.p===classPersonId);return save('classes',{person:classPersonId,blocks:[...cur,{d:Number(fields.d),a:hour(fields.a),b:hour(fields.b)}]})}

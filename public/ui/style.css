@@ -451,10 +451,78 @@ dialog p {
 }
 
 .scrollgrid .group {
-  background: #bbd9cb !important;
   letter-spacing: .04em;
   text-align: left;
-  padding: 3px 6px;
+  padding: 4px 7px;
+}
+
+.sec-badge {
+  background-color: var(--sec, #185548);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+@supports (color: color(from red xyz x y z)) and (opacity: sign(1)) {
+  .sec-badge {
+    --wcag-y-threshold: 0.17913;
+    --y: max(0, sign(var(--wcag-y-threshold) - y));
+    color: color(from var(--sec, #185548) xyz calc(var(--y) * 0.9505) var(--y) calc(var(--y) * 1.089));
+  }
+}
+
+@supports (color: contrast-color(red)) {
+  .sec-badge {
+    color: contrast-color(var(--sec, #185548));
+  }
+}
+
+.sec-cell {
+  background-color: color-mix(in oklab, var(--sec, #185548) 15%, #ffffff);
+  border-left: 4px solid var(--sec, #185548) !important;
+  color: #10231e;
+  font-weight: 600;
+}
+
+.sec-card {
+  border-left: 5px solid var(--sec, #185548);
+}
+
+.legend,
+.skills-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 4px 0 6px;
+}
+
+.swatches {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.swatch {
+  width: 30px;
+  height: 30px;
+  min-inline-size: 30px;
+  min-block-size: 30px;
+  padding: 0;
+  border-radius: 99px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #8ea095;
+}
+
+.swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px #10231e;
+  transform: scale(1.08);
+}
+
+input[type="color"] {
+  padding: 2px;
+  width: 52px;
+  height: 34px;
+  cursor: pointer;
 }
 
 .work {
@@ -462,7 +530,18 @@ dialog p {
 }
 
 .off {
-  background: #d6e0e9;
+  background: #e2e8ee;
+  color: #3e524a;
+}
+
+@media (forced-colors: active) {
+  .sec-badge,
+  .sec-cell,
+  .sec-card {
+    border-color: CanvasText;
+    color: CanvasText;
+    background-color: Canvas;
+  }
 }
 
 .panel fieldset {
@@ -571,11 +650,17 @@ dialog p {
 }
 
 @media (pointer: coarse) {
-  button,
+  button:not(.cell-btn),
   a.button,
   select,
   input:not([type=checkbox]) {
     min-block-size: 44px;
+  }
+
+  .swatch {
+    width: 44px;
+    height: 44px;
+    min-inline-size: 44px;
   }
 }
 
@@ -626,11 +711,17 @@ dialog p {
     overflow-wrap: anywhere;
   }
 
-  button,
+  button:not(.cell-btn),
   a.button,
   select,
   input:not([type=checkbox]) {
     min-block-size: 44px;
+  }
+
+  .swatch {
+    width: 44px;
+    height: 44px;
+    min-inline-size: 44px;
   }
 
   .hero {
