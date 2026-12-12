@@ -71,7 +71,7 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
  const minH=Math.max(0,Math.min(7,...dayShiftsAll.map(t=>Math.floor(t.a)),...dayClassesAll.map(c=>Math.floor(c.a))));
  const maxH=24;
  const totalCols=(maxH-minH)*2;
- const headHours=Array.from({length:maxH-minH},(_,i)=>`<th colspan="2" title="${clock(minH+i)} - ${clock(minH+i+1)}">${String(minH+i).padStart(2,'0')}:00</th>`).join('');
+ const headHours=Array.from({length:maxH-minH},(_,i)=>{const a=minH+i,b=a+1;return `<th colspan="2" class="${i%2?'hr-alt':''}" title="${clock(a)} - ${clock(b)}">${String(a).padStart(2,'0')}:00–<br>${String(b).padStart(2,'0')}:00</th>`}).join('');
  const dayTabs=days.map((d,i)=>`<button type="button" class="day-pill${i===day?' active':''}" data-pick-day="${i}" aria-pressed="${i===day}">${d.slice(0,2)} ${String(w.dates[i].getUTCDate()).padStart(2,'0')}</button>`).join('');
  const body=[];
  for(const areaObj of sections(s)){
@@ -107,7 +107,7 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
      slot=end;
      continue;
     }
-    const halfCls=slot%1===0?'hour-start':'half-slot';
+    const halfCls=(slot%1===0?'hour-start':'half-slot')+(Math.floor(slot-minH)%2?' hr-alt':'');
     cells.push(`<td class="class-off ${halfCls}"><button type="button" class="cell-btn class-empty" data-cell="${esc(p.id)}|${day}|${slot}" title="Asignar desde ${clock(slot)}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}"></button></td>`);
     slot+=0.5;
    }

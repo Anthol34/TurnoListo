@@ -561,28 +561,38 @@ input[type="color"] {
 }
 
 .daygrid table {
-  min-width: 780px;
+  min-width: 860px;
 }
 
 .daygrid thead th {
-  background: #f4f6f4;
+  background: #f2f5f3;
   color: #1d2b26;
   font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  border-left: 1px solid #bcc8c1;
+}
+
+.daygrid thead th.hr-alt {
+  background: #e7eeea;
 }
 
 .daygrid th:not(:first-child),
 .daygrid td {
-  min-width: 21px;
+  min-width: 23px;
   padding: 2px;
   border-color: #d4dcd7;
 }
 
+.daygrid td.hr-alt {
+  background: #f7faf8;
+}
+
 .daygrid td.half-slot {
-  border-left: 1px dotted #edf1ef;
+  border-left: 1px dotted #e5ebe8;
 }
 
 .daygrid td.hour-start {
-  border-left: 1px solid #cbd5cf;
+  border-left: 1px solid #bcc8c1;
 }
 
 .day-class {
@@ -937,12 +947,12 @@ input[type="color"] {
   }
 
   .daygrid table {
-    min-width: 640px;
+    min-width: 720px;
   }
 
   .daygrid th:not(:first-child),
   .daygrid td {
-    min-width: 15px;
+    min-width: 19px;
     padding: 2px;
   }
 
