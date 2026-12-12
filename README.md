@@ -3,7 +3,7 @@ Planificador de turnos para locales de comida rápida con estudiantes. El encarg
 
 ## Funcionalidades principales
 - **Nómina semanal**: revisa la semana completa, filtra por sección y exporta la nómina en PNG.
-- **Semana de turnos**: consulta la cobertura por día y sección, recibe propuestas de asignación y solicita permisos desde la vista personal.
+- **Turnos por día**: visualiza en una tabla horaria cómo ocupa cada persona las horas del día seleccionado, asigna o edita turnos y rellena huecos automáticamente.
 - **Coberturas**: el encargado propone un reemplazo disponible según sección, horario libre y jornada; la persona invitada acepta o rechaza desde su enlace personal.
 - **Equipo y Configuración**: administra empleados, contratos, dotación mínima por sección y reglas de jornada.
 - **Clases**: cada trabajador puede registrar o escanear su horario universitario para evitar cruces.
@@ -15,4 +15,4 @@ Vercel sirve HTML, CSS y módulos JavaScript estáticos desde `public/`. Supabas
 En la vista personal, abre Clases y selecciona una captura de la cuadrícula. El navegador carga el lector OCR cuando lo necesita, lee las cabeceras y las horas, y agrupa los bloques ocupados contiguos. Revisa las franjas y confirma para sustituir el horario en Supabase. El lector espera columnas de días consecutivos en español y filas de duración regular con horas de inicio y fin. Si la lectura falla, el horario anterior se conserva.
 
 ## Nómina base
-La semana inicial incluye 24 personas y 98 turnos distribuidos por sección (Cajeros, Barreros, Cocina, Apoyo, Heladores y Anfitriones), con contratos de tiempo completo (40 h) y medio tiempo que se pueden ajustar desde Equipo y Configuración.
+La semana inicial incluye 24 personas y 98 turnos distribuidos por sección (Cajeros, Barreros, Cocina, Apoyo, Heladores y Anfitriones), con jornadas de 100% (40 h), 75% (30 h) y 50% (20 h) que se pueden ajustar desde Equipo y Configuración.
