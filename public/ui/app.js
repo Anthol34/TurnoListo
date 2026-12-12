@@ -1,4 +1,5 @@
 import {weeklyPlan} from '../domain/planner.js';
+import {imagePanel,handleImage} from './class-image.js';
 import {roster,dayTimeline,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
@@ -73,6 +74,7 @@ function classes(){
  const blocks=s.classes.filter(c=>c.p===classPersonId);
  return title('Clases del equipo','Registra las franjas de clase de cada persona para evitar cruces al asignar turnos.',blocks.length+' franjas')+
  `<div class="panel"><label>Empleado<select id="class-person">${opts(s.people.map(p=>[p.id,`${p.name} (${s.classes.filter(c=>c.p===p.id).length})`]),classPersonId)}</select></label></div>`+
+ imagePanel(name(classPersonId))+
  `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${blocks.map((x,i)=>`<div class="row line">${slot(x)} ${button('remove-class','Quitar',i,true)}</div>`).join('')||'Sin clases registradas.'}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario CSV</h2><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;
 }
 function render(){
@@ -148,6 +150,7 @@ async function switchWeek(targetIso){
 }
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove',null,classPersonId).catch(e=>flash(e.message));return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
@@ -165,6 +168,12 @@ app.onchange=e=>{if(e.target.matches('#section [name=color]')){document.querySel
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
  if(f.id==='plan'){const chosen=form.getAll('pick').map(i=>proposal[Number(i)]);if(!chosen.length)throw Error('Selecciona al menos un turno.');return save('plan',{expected:data.state,plan:chosen})}
+ if(f.id==='scan-review'){
+  const blocks=[...f.querySelectorAll('.filters')].filter(r=>r.querySelector('[name=use]').checked).map(r=>({d:Number(r.querySelector('select').value),a:hour(r.querySelector('[name=a]').value),b:hour(r.querySelector('[name=b]').value)}));
+  if(!blocks.length||blocks.some(b=>b.b<=b.a))throw Error('Selecciona franjas con el fin posterior al inicio.');
+  return save('classes',{person:classPersonId,blocks});
+ }
+ if(f.id==='class-image')return await handleImage('save',fields.file,classPersonId);
  if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number),color:fields.color});
  if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
  if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{person:classPersonId,blocks:parseClasses(await fields.file.text())})}

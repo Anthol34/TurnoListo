@@ -27,4 +27,4 @@ export async function openRoom(w=currentWeek){
  }catch(e){currentWeek=prevWeek;throw e}
 }
 export const action=(op,args={})=>op==='plan'?rpc('tl_apply_plan',{...access,...args,week_start:currentWeek}):rpc(['employee','section'].includes(op)?'tl_manage':'tl_action',{...access,op,args,week_start:currentWeek});
-export const classImage=(op,payload=null)=>rpc('tl_class_image',{...access,op,payload});
+export const classImage=(op,payload=null,person=null)=>rpc('tl_class_image',{...access,op,payload,person});
