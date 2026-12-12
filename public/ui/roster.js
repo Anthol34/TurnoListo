@@ -119,7 +119,7 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
 export function classGrid(blocks){
  const indexed=blocks.map((b,i)=>({...b,i}));
  const minH=Math.max(0,Math.min(7,...indexed.map(b=>Math.floor(b.a))));
- const maxH=Math.min(24,Math.max(21,...indexed.map(b=>Math.ceil(b.b))));
+ const maxH=24;
  const shortDays=['Lu','Ma','Mi','Ju','Vi','Sá','Do'];
  const skip=Array(7).fill(0),placed=new Set(),rows=[];
  for(let h=minH;h<maxH;h+=1){
