@@ -150,6 +150,7 @@ async function switchWeek(targetIso){
 }
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove',null,classPersonId).catch(e=>flash(e.message));return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
  if(b.dataset.classSlot){const [d,h]=b.dataset.classSlot.split('|').map(Number);const f=document.querySelector('#block');if(f){f.d.value=String(d);f.a.value=String(h);f.b.value=String(Math.min(24,h+1));f.b.focus()}return}

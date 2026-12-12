@@ -69,9 +69,10 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
  const visible=area?s.people.filter(p=>p.skills[0]===area):s.people;
  const dayShiftsAll=s.shifts.filter(t=>t.d===day),dayClassesAll=s.classes.filter(c=>c.d===day);
  const minH=Math.max(0,Math.min(7,...dayShiftsAll.map(t=>Math.floor(t.a)),...dayClassesAll.map(c=>Math.floor(c.a))));
- const maxH=Math.min(24,Math.max(24,...dayShiftsAll.map(t=>Math.ceil(t.b)),...dayClassesAll.map(c=>Math.ceil(c.b))));
+ const maxH=24;
  const totalCols=(maxH-minH)*2;
- const headHours=Array.from({length:maxH-minH},(_,i)=>`<th colspan="2">${String(minH+i).padStart(2,'0')}</th>`).join('');
+ const headHours=Array.from({length:maxH-minH},(_,i)=>`<th colspan="2" title="${clock(minH+i)} - ${clock(minH+i+1)}">${String(minH+i).padStart(2,'0')}:00</th>`).join('');
+ const dayTabs=days.map((d,i)=>`<button type="button" class="day-pill${i===day?' active':''}" data-pick-day="${i}" aria-pressed="${i===day}">${d.slice(0,2)} ${String(w.dates[i].getUTCDate()).padStart(2,'0')}</button>`).join('');
  const body=[];
  for(const areaObj of sections(s)){
   const people=visible.filter(p=>p.skills[0]===areaObj.name);
@@ -91,8 +92,8 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
      const span=Math.round((end-slot)*2);
      const conflict=classes.some(c=>c.a<sh.b&&sh.a<c.b);
      const col=sectionColor(s,sh.sec);
-     const label=clock(sh.a)+'–'+clock(sh.b)+(sh.sec!==areaObj.name?' · '+esc(sh.sec):'')+(conflict?' ⚠':'');
-     cells.push(`<td colspan="${span}" class="work sec-cell${conflict?' day-conflict':''}" style="--sec:${esc(col)}"><button type="button" class="cell-btn" data-cell="${esc(p.id)}|${day}" title="${esc(p.name)}: ${clock(sh.a)}–${clock(sh.b)} (${esc(sh.sec)})${conflict?' · Choca con clase':''}">${label}</button></td>`);
+     const label=clock(sh.a)+' - '+clock(sh.b)+(sh.sec!==areaObj.name?' · '+esc(sh.sec):'')+(conflict?' ⚠':'');
+     cells.push(`<td colspan="${span}" class="work sec-cell${conflict?' day-conflict':''}" style="--sec:${esc(col)}"><button type="button" class="cell-btn" data-cell="${esc(p.id)}|${day}" title="${esc(p.name)}: ${clock(sh.a)} - ${clock(sh.b)} (${esc(sh.sec)})${conflict?' · Choca con clase':''}">${label}</button></td>`);
      slot=end;
      continue;
     }
@@ -102,19 +103,19 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
      const nextSh=shifts.find(t=>t.a>slot);
      if(nextSh)end=Math.min(end,Math.max(slot+0.5,Math.floor(nextSh.a*2)/2));
      const span=Math.round((end-slot)*2);
-     cells.push(`<td colspan="${span}" class="day-class" title="Clase: ${clock(cl.a)}–${clock(cl.b)}">${span>=2?'Clase':'Cl.'}</td>`);
+     cells.push(`<td colspan="${span}" class="day-class" title="Clase: ${clock(cl.a)} - ${clock(cl.b)}">${span>=2?'Clase':'Cl.'}</td>`);
      slot=end;
      continue;
     }
-    const label=slot%1===0?'·':':30';
-    cells.push(`<td class="off"><button type="button" class="cell-btn cell-free" data-cell="${esc(p.id)}|${day}|${slot}" title="Asignar desde ${clock(slot)}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}">${label}</button></td>`);
+    const halfCls=slot%1===0?'hour-start':'half-slot';
+    cells.push(`<td class="class-off ${halfCls}"><button type="button" class="cell-btn class-empty" data-cell="${esc(p.id)}|${day}|${slot}" title="Asignar desde ${clock(slot)}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}"></button></td>`);
     slot+=0.5;
    }
    const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0);
    body.push(`<tr><th>${esc(p.name)}${dayH?` <small class="muted">${dayH}h</small>`:''}</th>${cells.join('')}</tr>`);
   }
  }
- return `<section class="panel"><div class="line"><h2>Ocupación del ${days[day].toLowerCase()} ${dateNum}</h2><div class="roster-tools"><label>Día <select id="day">${days.map((n,i)=>`<option value="${i}" ${i===day?'selected':''}>${n}</option>`).join('')}</select></label><label>Sección <select id="roster-area"><option value="">Todas</option>${sections(s).map(z=>`<option ${z.name===area?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label></div></div><div class="legend"><span class="pill">Turno: color de sección</span><span class="pill warm">Clase</span><span class="pill off-tag">Libre (pulsa para asignar)</span></div><div class="scrollgrid daygrid" tabindex="0" role="region" aria-label="Ocupación por hora del ${days[day]}"><table><thead><tr><th>Empleado</th>${headHours}</tr></thead><tbody>${body.join('')||`<tr><td colspan="${totalCols+1}">Sin empleados en esta sección.</td></tr>`}</tbody></table></div></section>`;
+ return `<section class="panel"><div class="line"><h2>Horario del ${days[day].toLowerCase()} ${dateNum}</h2><label>Sección <select id="roster-area"><option value="">Todas</option>${sections(s).map(z=>`<option ${z.name===area?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label></div><div class="day-pills" role="group" aria-label="Elegir día">${dayTabs}</div><div class="legend"><span class="pill">Turno (color de sección)</span><span class="pill class-tag">Clase</span><span class="pill off-tag">Libre (pulsa para asignar)</span></div><div class="scrollgrid daygrid" tabindex="0" role="region" aria-label="Ocupación por hora del ${days[day]}"><table><thead><tr><th>Empleado</th>${headHours}</tr></thead><tbody>${body.join('')||`<tr><td colspan="${totalCols+1}">Sin empleados en esta sección.</td></tr>`}</tbody></table></div></section>`;
 }
 export function classGrid(blocks){
  const indexed=blocks.map((b,i)=>({...b,i}));

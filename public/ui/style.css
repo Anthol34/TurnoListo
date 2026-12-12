@@ -538,25 +538,65 @@ input[type="color"] {
   cursor: pointer;
 }
 
+.day-pills {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+
+.day-pill {
+  background: #e9efe8;
+  color: #183e38;
+  padding: 5px 9px;
+  font-size: .8rem;
+  border-radius: 7px;
+  border: 1px solid #cdd7cf;
+}
+
+.day-pill.active {
+  background: #184b40;
+  color: #ffffff;
+  border-color: #184b40;
+}
+
 .daygrid table {
   min-width: 780px;
+}
+
+.daygrid thead th {
+  background: #f4f6f4;
+  color: #1d2b26;
+  font-variant-numeric: tabular-nums;
 }
 
 .daygrid th:not(:first-child),
 .daygrid td {
   min-width: 21px;
   padding: 2px;
+  border-color: #d4dcd7;
 }
 
-.daygrid .cell-free {
-  font-size: .68rem;
+.daygrid td.half-slot {
+  border-left: 1px dotted #edf1ef;
+}
+
+.daygrid td.hour-start {
+  border-left: 1px solid #cbd5cf;
 }
 
 .day-class {
-  background: #ffe4b6;
-  color: #744b0f;
+  background: #efe4d6;
+  color: #1f2824;
+  border: 1px solid #9e9384 !important;
   font-size: .72rem;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.class-tag {
+  background: #efe4d6;
+  color: #1f2824;
+  border: 1px solid #9e9384;
 }
 
 .day-conflict {
@@ -564,14 +604,10 @@ input[type="color"] {
   outline-offset: -2px;
 }
 
-.cell-free {
-  color: #8b9a92;
-  font-weight: 700;
-}
-
 .off-tag {
-  background: #e2e8ee;
+  background: #ffffff;
   color: #3e524a;
+  border: 1px solid #cfd8d3;
 }
 
 .classgrid {
@@ -762,7 +798,7 @@ input[type="color"] {
 }
 
 @media (pointer: coarse) {
-  button:not(.cell-btn):not(.class-del),
+  button:not(.cell-btn):not(.class-del):not(.day-pill),
   a.button,
   select,
   input:not([type=checkbox]) {
@@ -823,7 +859,7 @@ input[type="color"] {
     overflow-wrap: anywhere;
   }
 
-  button:not(.cell-btn):not(.class-del),
+  button:not(.cell-btn):not(.class-del):not(.day-pill),
   a.button,
   select,
   input:not([type=checkbox]) {
@@ -893,8 +929,15 @@ input[type="color"] {
     min-width: 560px;
   }
 
+  .day-pill {
+    flex: 1 1 auto;
+    padding: 5px 6px;
+    font-size: .76rem;
+    min-block-size: 36px;
+  }
+
   .daygrid table {
-    min-width: 580px;
+    min-width: 640px;
   }
 
   .daygrid th:not(:first-child),
