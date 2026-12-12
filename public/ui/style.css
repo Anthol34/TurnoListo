@@ -566,6 +566,52 @@ input[type="color"] {
   color: #3e524a;
 }
 
+.classgrid {
+  margin-bottom: 8px;
+}
+
+.classgrid table {
+  min-width: 540px;
+}
+
+.classgrid td,
+.classgrid th {
+  padding: 2px 4px;
+  font-size: .76rem;
+}
+
+.classgrid th:first-child {
+  width: 54px;
+  font-variant-numeric: tabular-nums;
+}
+
+.class-block {
+  background: #ffe4b6;
+  color: #5c3906;
+  border-left: 4px solid #c27803 !important;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.class-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.class-del {
+  background: rgba(92, 57, 6, .14);
+  color: #5c3906;
+  padding: 0 5px;
+  min-inline-size: 20px;
+  min-block-size: 20px;
+  border-radius: 99px;
+  font-size: .78rem;
+  line-height: 1.2;
+}
+
 @media (forced-colors: active) {
   .sec-badge,
   .sec-cell,
@@ -682,7 +728,7 @@ input[type="color"] {
 }
 
 @media (pointer: coarse) {
-  button:not(.cell-btn),
+  button:not(.cell-btn):not(.class-del),
   a.button,
   select,
   input:not([type=checkbox]) {
@@ -743,7 +789,7 @@ input[type="color"] {
     overflow-wrap: anywhere;
   }
 
-  button:not(.cell-btn),
+  button:not(.cell-btn):not(.class-del),
   a.button,
   select,
   input:not([type=checkbox]) {

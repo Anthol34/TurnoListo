@@ -1,6 +1,6 @@
 import {weeklyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
-import {roster,dayTimeline,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
+import {roster,dayTimeline,classGrid,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,employeeForm} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
 import {openRoom,action,weekStart} from '../data/room.js';
@@ -75,7 +75,7 @@ function classes(){
  return title('Clases del equipo','Registra las franjas de clase de cada persona para evitar cruces al asignar turnos.',blocks.length+' franjas')+
  `<div class="panel"><label>Empleado<select id="class-person">${opts(s.people.map(p=>[p.id,`${p.name} (${s.classes.filter(c=>c.p===p.id).length})`]),classPersonId)}</select></label></div>`+
  imagePanel(name(classPersonId))+
- `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${blocks.map((x,i)=>`<div class="row line">${slot(x)} ${button('remove-class','Quitar',i,true)}</div>`).join('')||'Sin clases registradas.'}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario CSV</h2><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;
+ `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario CSV</h2><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;
 }
 function render(){
  const w=weekMeta(weekStart());
@@ -152,6 +152,7 @@ app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove',null,classPersonId).catch(e=>flash(e.message));return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
+ if(b.dataset.classSlot){const [d,h]=b.dataset.classSlot.split('|').map(Number);const f=document.querySelector('#block');if(f){f.d.value=String(d);f.a.value=clock(h);f.b.value=clock(Math.min(24,h+1));f.b.focus()}return}
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
