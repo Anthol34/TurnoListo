@@ -45,7 +45,7 @@ function week(){
  return `<div class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?badge('Coincide con clase',true):''}</div>`;
  }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
  '<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+
- `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<input type="time" name="a" value="12:00" required></label><label>Hasta<input type="time" name="b" value="16:00" required></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
+ `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
 }
 function planPanel(){
  if(proposal===null)return '<p class="muted">Completa automáticamente los huecos de lunes a domingo sin chocar con clases ni reglas.</p><div class="actions">'+button('draft','Rellenar semana automáticamente')+button('read','Actualizar', '',true)+'</div>';
@@ -53,7 +53,7 @@ function planPanel(){
  return '<form id="plan"><h3>Propuesta semanal ('+proposal.length+' turnos)</h3><p>Marca los turnos que quieres asignar.</p><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row sec-card" style="--sec:'+safe(sectionColor(data.state,t.sec))+'"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d].slice(0,3)+'</strong> · '+safe(name(t.p))+'<br><span class="pill sec-badge">'+safe(t.sec)+'</span> '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
 }
 function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
- const t={id:'new',sec:f.section.value,d:day,a:hour(f.a.value),b:hour(f.b.value)};
+ const t={id:'new',sec:f.section.value,d:day,a:Number(f.a.value),b:Number(f.b.value)};
  const people=candidates(data.state,t);f.person.innerHTML=opts(people.map(x=>[x.id,x.name]))||'<option value="">Nadie disponible</option>';f.querySelector('button').disabled=!people.length;
 }
 function team(){
@@ -75,7 +75,7 @@ function classes(){
  return title('Clases del equipo','Registra las franjas de clase de cada persona para evitar cruces al asignar turnos.',blocks.length+' franjas')+
  `<div class="panel"><label>Empleado<select id="class-person">${opts(s.people.map(p=>[p.id,`${p.name} (${s.classes.filter(c=>c.p===p.id).length})`]),classPersonId)}</select></label></div>`+
  imagePanel(name(classPersonId))+
- `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<input name="a" type="time" required></label><label>Hasta<input name="b" type="time" required></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario CSV</h2><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;
+ `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),8)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),10)}</select></label><button>Añadir clase</button></div></form></div><form id="csv" class="panel"><h2>Importar horario CSV</h2><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form>`;
 }
 function render(){
  const w=weekMeta(weekStart());
@@ -152,7 +152,7 @@ app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove',null,classPersonId).catch(e=>flash(e.message));return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
- if(b.dataset.classSlot){const [d,h]=b.dataset.classSlot.split('|').map(Number);const f=document.querySelector('#block');if(f){f.d.value=String(d);f.a.value=clock(h);f.b.value=clock(Math.min(24,h+1));f.b.focus()}return}
+ if(b.dataset.classSlot){const [d,h]=b.dataset.classSlot.split('|').map(Number);const f=document.querySelector('#block');if(f){f.d.value=String(d);f.a.value=String(h);f.b.value=String(Math.min(24,h+1));f.b.focus()}return}
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
@@ -178,8 +178,8 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number),color:fields.color});
  if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
  if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{person:classPersonId,blocks:parseClasses(await fields.file.text())})}
- if(f.id==='block'){const cur=data.state.classes.filter(c=>c.p===classPersonId);return save('classes',{person:classPersonId,blocks:[...cur,{d:Number(fields.d),a:hour(fields.a),b:hour(fields.b)}]})}
- if(f.id==='assign')return save('assign',{...fields,d:day,a:hour(fields.a),b:hour(fields.b)});
+ if(f.id==='block'){const a=Number(fields.a),b=Number(fields.b);if(b<=a)throw Error('La hora de salida debe ser posterior a la entrada.');const cur=data.state.classes.filter(c=>c.p===classPersonId);return save('classes',{person:classPersonId,blocks:[...cur,{d:Number(fields.d),a,b}]})}
+ if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
 async function init(){app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}

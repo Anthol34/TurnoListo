@@ -539,13 +539,17 @@ input[type="color"] {
 }
 
 .daygrid table {
-  min-width: 680px;
+  min-width: 780px;
 }
 
 .daygrid th:not(:first-child),
 .daygrid td {
-  min-width: 17px;
-  padding: 2px 3px;
+  min-width: 21px;
+  padding: 2px;
+}
+
+.daygrid .cell-free {
+  font-size: .68rem;
 }
 
 .day-class {

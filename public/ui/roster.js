@@ -106,10 +106,9 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
      slot=end;
      continue;
     }
-    const nextBusy=[...shifts,...classes].some(x=>x.a<slot+1&&x.b>slot+0.5);
-    const span=(slot%1===0&&slot+1<=maxH&&!nextBusy)?2:1;
-    cells.push(`<td colspan="${span}" class="off"><button type="button" class="cell-btn cell-free" data-cell="${esc(p.id)}|${day}|${slot}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}">·</button></td>`);
-    slot+=span*0.5;
+    const label=slot%1===0?'·':':30';
+    cells.push(`<td class="off"><button type="button" class="cell-btn cell-free" data-cell="${esc(p.id)}|${day}|${slot}" title="Asignar desde ${clock(slot)}" aria-label="Asignar turno a ${esc(p.name)} desde ${clock(slot)}">${label}</button></td>`);
+    slot+=0.5;
    }
    const dayH=shifts.reduce((n,t)=>n+t.b-t.a,0);
    body.push(`<tr><th>${esc(p.name)}${dayH?` <small class="muted">${dayH}h</small>`:''}</th>${cells.join('')}</tr>`);
@@ -119,9 +118,9 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
 }
 export function classGrid(blocks){
  const indexed=blocks.map((b,i)=>({...b,i}));
- const step=indexed.some(b=>b.a%1!==0||b.b%1!==0)?0.5:1;
+ const step=0.5;
  const minH=Math.max(0,Math.min(7,...indexed.map(b=>Math.floor(b.a))));
- const maxH=Math.min(24,Math.max(21,...indexed.map(b=>Math.ceil(b.b))));
+ const maxH=Math.min(24,Math.max(22,...indexed.map(b=>Math.ceil(b.b))));
  const skip=Array(7).fill(0),placed=new Set(),rows=[];
  for(let h=minH;h<maxH;h+=step){
   const tds=[];
