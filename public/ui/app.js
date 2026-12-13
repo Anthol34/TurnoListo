@@ -1,3 +1,4 @@
+import {shareWeeklySchedule} from './schedule-share.js';
 import {hasWorkerSession,showWorker} from './worker.js';
 import {showLogin,renderAccountButton} from './account.js';
 import {weeklyPlan} from '../domain/planner.js';
@@ -409,6 +410,7 @@ app.onclick=e=>{
  if(op==='person-classes'){classPersonId=id;tab='Clases';render();return}
  if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
  if(op==='draft'){openPlanModal();return}
+ if(op==='whatsapp-schedule'){shareWeeklySchedule(data.state,weekStart(),b,flash);return}
  if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state,weekStart()).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
  if(op==='remove-class'){const list=data.state.classes.filter(c=>c.p===classPersonId).filter((_,i)=>i!==Number(id));return save('classes',{person:classPersonId,blocks:list})}
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
