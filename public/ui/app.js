@@ -1,16 +1,16 @@
+import {openEmployeeProfile} from './employee-profile.js';
 import {shareWeeklySchedule} from './schedule-share.js';
 import {hasWorkerSession,showWorker} from './worker.js';
-import {showLogin,renderAccountButton} from './account.js';
+import {showLogin,renderAccountButton,openUserManagement} from './account.js';
 import {weeklyPlan} from '../domain/planner.js';
-import {imagePanel,handleImage} from './class-image.js';
-import {roster,dayTimeline,classGrid,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
-import {sectionForm,employeeForm,contractOrder,contractLabels} from './manage.js';
-import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
-import {openRoom,action,weekStart,hasSession} from '../data/room.js';
+import {roster,dayTimeline,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
+import {sectionForm,contractOrder,contractLabels} from './manage.js';
+import {days,clock,hour,hours,candidates,overlaps} from '../domain/week.js';
+import {openRoom,action,weekStart,hasSession,currentAccount} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),modal=document.querySelector('#shift-modal');
-let proposal=null,rosterArea='',editOpen=false;
-let sectionId='',employeeId='',classPersonId='';
+let proposal=null,rosterArea='',payrollView='week';
+let sectionId='';
 let data,tab='Nómina',day=4,busy=false,timer;
 const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 const opts=(items,sel)=>items.map(([v,n])=>`<option value="${safe(v)}" ${String(v)===String(sel)?'selected':''}>${safe(n)}</option>`).join('');
@@ -55,8 +55,7 @@ function coverage(){
 }
 function daily(){
  const s=data.state, all=s.shifts.filter(t=>t.d===day).sort((a,b)=>a.a-b.a),w=weekMeta(weekStart());
- return title('Turnos por día','Visualiza y asigna las horas ocupadas por cada persona en el día seleccionado.',all.length+' turnos hoy')+
- dayTimeline(s,day,rosterArea,w.startIso)+
+ return dayTimeline(s,day,rosterArea,w.startIso)+
  `<details class="panel"><summary>Resumen en tarjetas del ${days[day].toLowerCase()} (${all.length} turnos)</summary><section class="side grid">`+(all.map(t=>{
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
  return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':''}</div>`;
@@ -80,19 +79,22 @@ function team(){
  const ok=!employeeNeedsReview(s,p);
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
- return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+button('employee-pin','PIN',p.id,true)+button('copy-employee-access','Copiar acceso',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
+ return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('open-profile','Abrir ficha',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
  });
- return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
+ return title('Equipo','Datos, clases y acceso de cada persona.',s.people.length+' personas')+'<div class="actions team-toolbar">'+button('open-profile','Añadir empleado','',false)+'</div><section class="grid people-grid">'+rows.join('')+'</section>';
 }
 function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
-function classes(){
- const s=data.state;
- if(!s.people.length)return title('Clases','Añade empleados primero en Equipo.','0 franjas');
- if(!s.people.some(p=>p.id===classPersonId))classPersonId=s.people[0].id;
- const blocks=s.classes.filter(c=>c.p===classPersonId);
- return title('Clases del equipo','Registra las franjas de clase de cada persona para evitar cruces al asignar turnos.',blocks.length+' franjas')+
- `<div class="panel"><label>Empleado<select id="class-person">${opts(s.people.map(p=>[p.id,`${p.name} (${s.classes.filter(c=>c.p===p.id).length})`]),classPersonId)}</select></label></div>`+
- `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),8)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),10)}</select></label><button>Añadir clase</button></div></form></div>`+imagePanel(name(classPersonId))+`<details class="panel class-import"><summary><svg class="import-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M11 13v4"/></svg><span>Importar desde CSV</span><span class="import-chevron" aria-hidden="true">⌄</span></summary><div class="class-import-content"><form id="csv"><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form></div></details>`;
+function payroll(){
+ const w=weekMeta(weekStart());
+ return '<div class="payroll-toolbar"><div role="tablist" class="view-tabs" aria-label="Vista de Nómina"><button type="button" role="tab" id="payroll-week-tab" data-payroll-view="week" aria-controls="payroll-panel" aria-selected="'+(payrollView==='week')+'" tabindex="'+(payrollView==='week'?0:-1)+'">Semana</button><button type="button" role="tab" id="payroll-day-tab" data-payroll-view="day" aria-controls="payroll-panel" aria-selected="'+(payrollView==='day')+'" tabindex="'+(payrollView==='day'?0:-1)+'">Día</button></div></div><div id="payroll-panel" role="tabpanel" aria-labelledby="payroll-'+payrollView+'-tab">'+(payrollView==='week'?roster(data.state,rosterArea,true,w.startIso):daily())+'</div>';
+}
+function configuration(){
+ return title('Configuración','Dotación, reglas de jornada y accesos de los encargados.','Local')+
+ (currentAccount()?.role==='admin'?'<section class="panel"><div class="line"><div><h2>Usuarios encargados</h2><p class="muted">Crea cuentas y administra sus accesos al local.</p></div>'+button('manage-users','Gestionar usuarios','',true)+'</div></section>':'')+
+ sectionForm(data.state,sectionId)+rules();
+}
+function openProfile(id,opener){
+ openEmployeeProfile({employeeId:id,initialState:data.state,opener,onUpdate:result=>{data=result;render()},onCopy:copyEmployeeAccess,onWhatsApp:shareEmployeeWhatsApp});
 }
 function employeeNeedsReview(s,p){
  const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
@@ -108,10 +110,10 @@ function navTab(label){
 function drawerTab(label){
  const paths={
   'Nómina':'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M9 10v11M15 10v11M7 2v4M17 2v4"/>',
-  'Por día':'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+
   'Coberturas':'<path d="M4 7h15l-4-4M20 17H5l4 4M19 7l-4 4M5 17l4-4"/>',
   'Equipo':'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M17 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3"/>',
-  'Clases':'<path d="m2 9 10-5 10 5-10 5-10-5ZM6 11v6c4 3 8 3 12 0v-6M22 9v7"/>',
+
   'Configuración':'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/>'
  };
  const icon='<svg class="drawer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[label]+'</svg>';
@@ -158,7 +160,7 @@ mobileMenu.addEventListener('keydown',e=>{
 function render(){
 
  const w=weekMeta(weekStart());
- const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
+ const screens={Nómina:payroll,Coberturas:coverage,Equipo:team,Configuración:configuration};
  renderAccountButton(init);
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
@@ -383,7 +385,6 @@ async function switchWeek(targetIso){
  try{data=await openRoom(targetIso);proposal=null;render();flash('Semana del '+weekMeta(targetIso).label)}
  catch(e){flash(e.message)}
 }
-app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{
  const summary=e.target.closest('[data-staff-area] > summary');
  if(summary){e.preventDefault();openStaffModal(summary.parentElement.dataset.staffArea,day);return}
@@ -394,43 +395,47 @@ app.onclick=e=>{
  if(!available){flash('La disponibilidad cambió. Actualiza la semana.');return}
  return save('assign',{person,section,d,a,b:end});
  }
+ if(b.dataset.payrollView){payrollView=b.dataset.payrollView;render();app.querySelector('[data-payroll-view="'+payrollView+'"]')?.focus();return}
  if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
- if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove',null,classPersonId).catch(e=>flash(e.message));return}
+
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
- if(b.dataset.classSlot){const [d,h]=b.dataset.classSlot.split('|').map(Number);const f=document.querySelector('#block');if(f){f.d.value=String(d);f.a.value=String(h);f.b.value=String(Math.min(24,h+1));f.b.focus()}return}
+
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+ if(op==='open-profile'){openProfile(id,b);return}
+ if(op==='manage-users'){openUserManagement(init);return}
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));
  if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
  if(op==='leave-approve'||op==='leave-deny'){return decidePermission(id,op==='leave-approve'?'approve':'deny',b.dataset.date)}
  if(op==='whatsapp-employee-access'){shareEmployeeWhatsApp(id,b);return}
  if(op==='copy-employee-access'){copyEmployeeAccess(id,b);return}
- if(op==='employee-pin'){openEmployeePin(id);return}
- if(op==='person-classes'){classPersonId=id;tab='Clases';render();return}
- if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
+
+
+
  if(op==='draft'){openPlanModal();return}
  if(op==='whatsapp-schedule'){shareWeeklySchedule(data.state,weekStart(),b,flash);return}
  if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state,weekStart()).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
- if(op==='remove-class'){const list=data.state.classes.filter(c=>c.p===classPersonId).filter((_,i)=>i!==Number(id));return save('classes',{person:classPersonId,blocks:list})}
- save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
-app.onchange=e=>{if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}if(e.target.id==='class-person'){classPersonId=e.target.value;render();return}if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
-app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
- try{const form=new FormData(f);
 
- if(f.id==='scan-review'){
-  const blocks=[...f.querySelectorAll('.filters')].filter(r=>r.querySelector('[name=use]').checked).map(r=>({d:Number(r.querySelector('select').value),a:hour(r.querySelector('[name=a]').value),b:hour(r.querySelector('[name=b]').value)}));
-  if(!blocks.length||blocks.some(b=>b.b<=b.a))throw Error('Selecciona franjas con el fin posterior al inicio.');
-  return save('classes',{person:classPersonId,blocks});
- }
- if(f.id==='class-image')return await handleImage('save',fields.file,classPersonId);
+ save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
+app.onchange=e=>{
+ if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}
+ if(e.target.id==='roster-area'){rosterArea=e.target.value;render();app.querySelector('#roster-area')?.focus();return}
+ if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}
+ if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift();
+};
+app.addEventListener('keydown',e=>{
+ const current=e.target.closest('[data-payroll-view]');if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+ e.preventDefault();payrollView=e.key==='Home'?'week':e.key==='End'?'day':payrollView==='week'?'day':'week';render();app.querySelector('[data-payroll-view="'+payrollView+'"]').focus();
+});
+app.onsubmit=async e=>{
+ e.preventDefault();const f=e.target,form=new FormData(f),fields=Object.fromEntries(form);
+ try{
  if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number),color:fields.color});
- if(f.id==='employee')return save('employee',{id:employeeId,name:fields.name,contract:fields.contract,skills:[...new Set([fields.home,...form.getAll('extra')])]});
- if(f.id==='csv'){if(fields.file.size>24000)throw Error('Máximo 24 KB por horario');return await save('classes',{person:classPersonId,blocks:parseClasses(await fields.file.text())})}
- if(f.id==='block'){const a=Number(fields.a),b=Number(fields.b);if(b<=a)throw Error('La hora de salida debe ser posterior a la entrada.');const cur=data.state.classes.filter(c=>c.p===classPersonId);return save('classes',{person:classPersonId,blocks:[...cur,{d:Number(fields.d),a,b}]})}
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
- }catch(e){flash(e.message)}};
+ }catch(e){flash(e.message)}
+};
 async function employeeAccessText(id){
  const p=person(id);if(!p)throw Error('Empleado no encontrado.');
  const credential=await action('pin_info',{person:id});
@@ -442,9 +447,9 @@ async function copyEmployeeAccess(id,trigger){
  const label=trigger.textContent;trigger.disabled=true;trigger.textContent='Preparando…';trigger.setAttribute('aria-busy','true');
  try{
   const text=await employeeAccessText(id);
-  try{await navigator.clipboard.writeText(text);flash('Acceso de '+p.name+' copiado.')}
-  catch{showAccessCopy(text,id)}
- }catch(e){flash(e.message)}
+  try{await navigator.clipboard.writeText(text);flash('Acceso de '+p.name+' copiado.');return 'Acceso copiado.'}
+  catch{showAccessCopy(text,id,undefined,trigger)}
+ }catch(e){flash(e.message);return e.message}
  finally{trigger.disabled=false;trigger.textContent=label;trigger.removeAttribute('aria-busy')}
 }
 async function shareEmployeeWhatsApp(id,trigger){
@@ -454,12 +459,12 @@ async function shareEmployeeWhatsApp(id,trigger){
  const label=trigger.textContent;trigger.disabled=true;trigger.textContent='Preparando…';trigger.setAttribute('aria-busy','true');
  try{
   const text=await employeeAccessText(id),url='https://wa.me/?text='+encodeURIComponent(text);
-  if(popup&&!popup.closed){popup.location.replace(url);flash('Mensaje preparado para compartir por WhatsApp.')}
-  else showAccessCopy(text,id,url);
- }catch(e){if(popup&&!popup.closed)popup.close();flash(e.message)}
+  if(popup&&!popup.closed){popup.location.replace(url);flash('Mensaje preparado para compartir por WhatsApp.');return 'Mensaje preparado para WhatsApp.'}
+  else showAccessCopy(text,id,url,trigger);
+ }catch(e){if(popup&&!popup.closed)popup.close();flash(e.message);return e.message}
  finally{trigger.disabled=false;trigger.textContent=label;trigger.removeAttribute('aria-busy')}
 }
-function showAccessCopy(text,personId,whatsappUrl){
+function showAccessCopy(text,personId,whatsappUrl,opener){
  const dialog=document.createElement('dialog');dialog.id='copy-access-modal';dialog.setAttribute('aria-labelledby','copy-access-title');
  dialog.innerHTML='<h2 id="copy-access-title">Compartir acceso</h2><p>El navegador no permitió la copia automática. Puedes copiar el texto de abajo.</p><label>Datos de acceso<textarea rows="7" readonly></textarea></label><p role="status" aria-live="polite"></p><div class="actions"><button type="button" class="copy-access">Copiar texto</button><button type="button" class="soft copy-close">Cerrar</button></div>';
  const area=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]');area.value=text;
@@ -475,7 +480,7 @@ function showAccessCopy(text,personId,whatsappUrl){
   catch{status.textContent='Mantén pulsado el texto y elige Copiar, o usa Ctrl+C en PC.'}
  };
  dialog.querySelector('.copy-close').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{dialog.remove();[...app.querySelectorAll(whatsappUrl?'[data-op=whatsapp-employee-access]':'[data-op=copy-employee-access]')].find(b=>b.dataset.id===personId)?.focus()},{once:true});
+ dialog.addEventListener('close',()=>{dialog.remove();if(opener?.isConnected){opener.focus();return}[...app.querySelectorAll(whatsappUrl?'[data-op=whatsapp-employee-access]':'[data-op=copy-employee-access]')].find(b=>b.dataset.id===personId)?.focus()},{once:true});
  document.body.append(dialog);dialog.showModal();area.focus();area.select();
  dialog.addEventListener('keydown',e=>{
   if(e.key!=='Tab')return;
@@ -483,33 +488,6 @@ function showAccessCopy(text,personId,whatsappUrl){
   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
  });
 }
-
-const pinModal=document.createElement('dialog');pinModal.id='employee-pin-modal';pinModal.setAttribute('aria-labelledby','employee-pin-title');document.body.append(pinModal);
-async function openEmployeePin(id){
- const p=person(id);if(!p)return;pinModal.dataset.person=id;
- pinModal.innerHTML='<div class="account-head"><h2 id="employee-pin-title" tabindex="-1">PIN · '+safe(p.name)+'</h2><button type="button" id="pin-close" class="soft">Cerrar</button></div><p id="pin-status" role="status" aria-live="polite">Cargando PIN…</p><form id="employee-pin-form" hidden><label>PIN de seis dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label><div class="actions"><button type="button" class="soft" id="pin-show" aria-pressed="false">Mostrar PIN</button><button type="button" class="soft" id="pin-generate">Generar otro PIN</button></div><label class="checkbox-line"><input name="active" type="checkbox"> Acceso de empleado habilitado</label><p class="muted">Comparte este código solo con la persona indicada. Guardar cierra sus sesiones anteriores.</p><button>Guardar PIN y acceso</button></form>';
- const close=pinModal.querySelector('#pin-close'),form=pinModal.querySelector('form'),status=pinModal.querySelector('#pin-status');
- let saving=false;close.onclick=()=>pinModal.close();pinModal.oncancel=e=>{if(saving)e.preventDefault()};
- pinModal.showModal();pinModal.querySelector('h2').focus();status.className='pending';
- try{const result=await action('pin_info',{person:id});if(!pinModal.open)return;form.pin.value=result.pin;form.active.checked=result.active;form.hidden=false;status.textContent='El empleado entra con su nombre y este código.'}
- catch(e){status.textContent=e.message}finally{status.classList.remove('pending')}
- form.querySelector('#pin-show').onclick=e=>{const show=form.pin.type==='password';form.pin.type=show?'text':'password';e.currentTarget.textContent=show?'Ocultar PIN':'Mostrar PIN';e.currentTarget.setAttribute('aria-pressed',String(show))};
- form.querySelector('#pin-generate').onclick=()=>{const n=new Uint32Array(1);crypto.getRandomValues(n);form.pin.value=String(n[0]%1000000).padStart(6,'0');status.textContent='Nuevo código preparado. Pulsa Guardar para activarlo.'};
- form.onsubmit=async e=>{
- e.preventDefault();if(saving)return;saving=true;form.inert=true;close.disabled=true;status.textContent='Guardando acceso…';status.className='pending';
- try{await action('pin_set',{person:id,pin:form.pin.value,active:form.active.checked});status.textContent='PIN y acceso guardados. Las sesiones anteriores se han cerrado.'}
- catch(e){status.textContent=e.message}finally{saving=false;form.inert=false;close.disabled=false;status.classList.remove('pending');status.tabIndex=-1;status.focus()}
- };
-}
-pinModal.addEventListener('keydown',e=>{
- if(e.key!=='Tab')return;
- const controls=[...pinModal.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
- if(!controls.length){e.preventDefault();pinModal.querySelector('h2').focus();return}
- const first=controls[0],last=controls.at(-1),current=document.activeElement;
- if(e.shiftKey&&(current===first||!controls.includes(current))){e.preventDefault();last.focus()}
- else if(!e.shiftKey&&(current===last||!controls.includes(current))){e.preventDefault();first.focus()}
-});
-pinModal.addEventListener('close',()=>{pinModal.replaceChildren();[...app.querySelectorAll('[data-op=employee-pin]')].find(b=>b.dataset.id===pinModal.dataset.person)?.focus()});
 
 async function init(){
  if(hasWorkerSession()){await showWorker(()=>showLogin(init));return}

@@ -1217,3 +1217,47 @@ body.worker-view #mobile-menu-toggle{display:none}
 #schedule-share-modal button,#schedule-share-modal a{min-height:44px}
 #schedule-share-modal p{font-size:.86rem;line-height:1.5}
 @media(max-width:600px){#schedule-share-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}#schedule-share-modal .actions>*{flex:1 1 auto;text-align:center}}
+.payroll-toolbar{display:flex;justify-content:flex-start;margin:0 0 10px}
+.view-tabs,.profile-tabs{display:flex;gap:5px;padding:4px;background:#e7eee1;border-radius:10px}
+.view-tabs button,.profile-tabs button{background:transparent;color:#294e40;min-height:44px;padding:9px 18px}
+.view-tabs [aria-selected="true"],.profile-tabs [aria-selected="true"]{background:#124942;color:#fff;font-weight:700}
+.team-toolbar{margin:0 0 14px}
+#employee-profile{width:min(1120px,calc(100vw - 48px));max-width:calc(100vw - 48px);height:fit-content;max-height:90dvh;margin:auto;padding:0;border:1px solid #c6d3c7;border-radius:16px;overflow:hidden;color:#183e38;background:#fffef8}
+#employee-profile[open]{display:flex;flex-direction:column}
+.profile-head{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:18px 22px;border-bottom:1px solid #dae2d3;flex-shrink:0}
+.profile-head>div{min-width:0}.profile-head h2{font-size:1.4rem;margin:0;line-height:1.3;overflow-wrap:anywhere}
+#employee-profile-subtitle{font-size:.85rem;color:#506358;margin:6px 0 0}
+#employee-profile .profile-tabs{margin:12px 22px 0;border-radius:10px;flex-shrink:0}
+#employee-profile .profile-tabs button{flex:1}
+#profile-status{font-size:.87rem;margin:12px 22px;line-height:1.45;flex-shrink:0}#profile-status:empty{display:none}
+#profile-body{overflow:auto;overscroll-behavior:contain;flex:0 1 auto;min-height:0;padding:18px 22px 22px}
+#profile-data>.panel{border:0;padding:0;margin:0;background:transparent}
+#employee-profile h3{font-size:1.08rem;margin:0 0 12px}
+#employee-profile .classgrid{max-height:410px}
+#employee-profile #block{margin:12px 0}
+#employee-profile button,#employee-profile select,#employee-profile input:not([type=checkbox]){min-height:44px}
+#employee-profile .profile-share{border-top:1px solid #d6e0d3;padding-top:18px;margin-top:20px}
+#employee-profile #employee-pin-form{max-width:520px}
+#employee-profile .checkbox-line{display:flex;align-items:center;gap:8px}
+#employee-profile .checkbox-line input{width:22px;height:22px}
+@media(max-width:600px){
+ #employee-profile{position:fixed;inset:0;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top)}
+ .profile-head{padding:14px 16px}.profile-head h2{font-size:1.2rem}
+ #employee-profile .profile-tabs{margin:10px 12px 0}#employee-profile .profile-tabs button{padding:9px 8px}
+ #profile-status{margin:10px 16px}#profile-body{flex:1;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}
+ #employee-profile .classgrid{max-height:360px}
+ .payroll-toolbar .view-tabs{width:100%}.payroll-toolbar .view-tabs button{flex:1}
+}
+#profile-data #employee>.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+#profile-data #employee input:not([type=checkbox]),#profile-data #employee select{width:100%}
+#profile-access{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 24px}
+#profile-access>h3{grid-column:1/-1}
+#profile-access>.profile-share{margin:0;padding:0 0 0 24px;border-top:0;border-left:1px solid #d6e0d3}
+@media(max-width:600px){
+ #profile-data #employee>.filters{grid-template-columns:1fr}
+ #profile-access{display:block}#profile-access>.profile-share{margin-top:20px;padding:18px 0 0;border-left:0;border-top:1px solid #d6e0d3}
+ #employee-profile .classgrid table{min-width:0;width:100%;table-layout:fixed}
+ #employee-profile .classgrid th:first-child:not(.group){width:48px;white-space:normal;font-size:.62rem;line-height:1.2}
+ #employee-profile .classgrid td,#employee-profile .classgrid th{padding:2px;font-size:.67rem}
+ #employee-profile .classgrid .class-item{overflow-wrap:anywhere}
+}

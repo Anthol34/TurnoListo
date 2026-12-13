@@ -40,7 +40,7 @@ export function showLogin(onSuccess){
 const dialog=document.createElement('dialog');
 dialog.id='account-modal';dialog.setAttribute('aria-labelledby','account-title');
 document.body.append(dialog);
-let working=false;
+let working=false,accountOpener;
 export function renderAccountButton(onUpdate){
  const user=currentAccount(),container=document.querySelector('#identity');
  if(!user)return container.replaceChildren();
@@ -49,7 +49,7 @@ export function renderAccountButton(onUpdate){
  button.onclick=()=>openAccount(onUpdate);container.replaceChildren(button);
 }
 dialog.addEventListener('cancel',e=>{if(working)e.preventDefault()});
-dialog.addEventListener('close',()=>document.querySelector('.account-trigger')?.focus());
+dialog.addEventListener('close',()=>{(accountOpener?.isConnected?accountOpener:document.querySelector('.account-trigger'))?.focus()});
 dialog.addEventListener('keydown',e=>{
  if(e.key!=='Tab')return;
  const list=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
@@ -57,9 +57,12 @@ dialog.addEventListener('keydown',e=>{
  if(e.shiftKey&&document.activeElement===list[0]){e.preventDefault();list.at(-1).focus()}
  else if(!e.shiftKey&&document.activeElement===list.at(-1)){e.preventDefault();list[0].focus()}
 });
-async function openAccount(onUpdate){
- const user=currentAccount();if(!user)return;
- dialog.innerHTML='<header class="account-head"><div><h2 id="account-title" tabindex="-1">'+esc(user.username)+'</h2><p>'+ (user.role==='admin'?'Administrador':'Encargado')+'</p></div><button type="button" id="account-close" class="soft">Cerrar</button></header><p id="account-status" role="status" aria-live="polite"></p><div id="account-content"><section><h3>Mi contraseña</h3><form id="password-form"><label>Contraseña actual<input name="current" type="password" autocomplete="current-password" required></label><label>Nueva contraseña<input name="password" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label><label>Repetir nueva contraseña<input name="repeat" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label><button>Cambiar contraseña</button></form></section>'+(user.role==='admin'?'<section class="account-users"><h3>Usuarios del local</h3><p>Los encargados administran los horarios. Los administradores también gestionan usuarios.</p><details><summary>Crear usuario</summary><form id="create-user"><label>Usuario<input name="username" pattern="[a-zA-Z0-9_]{3,24}" minlength="3" maxlength="24" autocomplete="off" autocapitalize="none" required></label><label>Contraseña inicial<input type="password" name="password" minlength="10" maxlength="72" autocomplete="new-password" required></label><label>Permisos<select name="role"><option value="manager">Encargado</option><option value="admin">Administrador</option></select></label><button>Crear usuario</button></form></details><div id="account-list"></div></section>':'')+'<div class="actions"><button type="button" id="account-logout" class="soft">Cerrar sesión</button></div></div>';
+export function openUserManagement(onUpdate){if(currentAccount()?.role==='admin')return openAccount(onUpdate,true)}
+async function openAccount(onUpdate,usersOnly=false){
+ const user=currentAccount();if(!user)return;accountOpener=document.activeElement;
+ const passwordPanel='<section><h3>Mi contraseña</h3><form id="password-form"><label>Contraseña actual<input name="current" type="password" autocomplete="current-password" required></label><label>Nueva contraseña<input name="password" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label><label>Repetir nueva contraseña<input name="repeat" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label><button>Cambiar contraseña</button></form></section>';
+ const usersPanel='<section class="account-users"><h3>Usuarios del local</h3><p>Los encargados administran los horarios. Los administradores también gestionan usuarios.</p><details><summary>Crear usuario</summary><form id="create-user"><label>Usuario<input name="username" pattern="[a-zA-Z0-9_]{3,24}" minlength="3" maxlength="24" autocomplete="off" autocapitalize="none" required></label><label>Contraseña inicial<input type="password" name="password" minlength="10" maxlength="72" autocomplete="new-password" required></label><label>Permisos<select name="role"><option value="manager">Encargado</option><option value="admin">Administrador</option></select></label><button>Crear usuario</button></form></details><div id="account-list"></div></section>';
+ dialog.innerHTML='<header class="account-head"><div><h2 id="account-title" tabindex="-1">'+(usersOnly?'Usuarios encargados':esc(user.username))+'</h2><p>'+(usersOnly?'Gestiona las cuentas que administran el local.':user.role==='admin'?'Administrador':'Encargado')+'</p></div><button type="button" id="account-close" class="soft">Cerrar</button></header><p id="account-status" role="status" aria-live="polite"></p><div id="account-content">'+(usersOnly?usersPanel:passwordPanel+'<div class="actions"><button type="button" id="account-logout" class="soft">Cerrar sesión</button></div>')+'</div>';
  const status=dialog.querySelector('#account-status'),body=dialog.querySelector('#account-content'),close=dialog.querySelector('#account-close');
  async function task(message,fn){
  if(working)return;working=true;body.inert=true;close.disabled=true;status.textContent=message;status.className='pending';dialog.setAttribute('aria-busy','true');
@@ -72,14 +75,14 @@ async function openAccount(onUpdate){
  list.onsubmit=e=>{e.preventDefault();const f=e.target;task('Restableciendo contraseña…',async()=>{await manageUsers('reset',{id:f.dataset.reset,password:f.password.value});await loadUsers();return 'Contraseña restablecida.'})};
  }
  close.onclick=()=>dialog.close();
- dialog.querySelector('#account-logout').onclick=()=>task('Cerrando sesión…',async()=>{await signOut();dialog.close()});
- dialog.querySelector('#password-form').onsubmit=e=>{e.preventDefault();const f=e.target;if(f.password.value!==f.repeat.value){status.textContent='Las contraseñas nuevas no coinciden.';return}task('Actualizando contraseña…',async()=>{await changePassword(f.current.value,f.password.value);dialog.close()})};
+ dialog.querySelector('#account-logout')?.addEventListener('click',()=>task('Cerrando sesión…',async()=>{await signOut();dialog.close()}));
+ dialog.querySelector('#password-form')?.addEventListener('submit',e=>{e.preventDefault();const f=e.target;if(f.password.value!==f.repeat.value){status.textContent='Las contraseñas nuevas no coinciden.';return}task('Actualizando contraseña…',async()=>{await changePassword(f.current.value,f.password.value);dialog.close()})});
  dialog.querySelector('#create-user')?.addEventListener('submit',e=>{e.preventDefault();const f=e.target;task('Creando usuario…',async()=>{await manageUsers('create',{username:f.username.value,password:f.password.value,role:f.elements.namedItem('role').value});f.reset();await loadUsers();return 'Usuario creado. Comparte sus datos de acceso con esa persona.'})});
  const legacy=localStorage.getItem('tl.room.nomina1');
- if(user.role==='admin'&&legacy){
+ if(!usersOnly&&user.role==='admin'&&legacy){
  const details=document.createElement('details');details.innerHTML='<summary>Recuperar sala anterior</summary><p>Usa la sala guardada en este navegador como local compartido para todos los usuarios. La sala compartida actual se sustituirá.</p><button type="button" class="soft">Usar mi sala anterior</button>';
  body.append(details);details.querySelector('button').onclick=()=>task('Recuperando sala…',async()=>{let old;try{old=JSON.parse(legacy)}catch{throw Error('No se encontró una sala anterior válida.')}await action('adopt_room',old);await onUpdate();return 'Sala anterior recuperada para todo el local.'});
  }
  dialog.showModal();dialog.querySelector('h2').focus();
- if(user.role==='admin')await task('Cargando usuarios…',async()=>{await loadUsers();return 'Usuarios actualizados.'});
+ if(usersOnly)await task('Cargando usuarios…',async()=>{await loadUsers();return 'Usuarios actualizados.'});
 }
