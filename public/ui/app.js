@@ -44,7 +44,6 @@ function daily(){
  const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
  return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':''}</div>`;
  }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
- '<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+
  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
 }
 function planPanel(){
@@ -86,7 +85,7 @@ function classes(){
 function render(){
 
  const w=weekMeta(weekStart());
- const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
+ const screens={Nómina:()=>'<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
