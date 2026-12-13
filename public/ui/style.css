@@ -1028,3 +1028,13 @@ input[type="color"] {
 }
 
 
+
+/* Keep image import available without crowding the class schedule. */
+.class-import > summary{display:flex;align-items:center;gap:10px;list-style:none;min-height:32px;font-size:.95rem;font-weight:600}
+.class-import > summary::-webkit-details-marker{display:none}
+.import-icon{width:23px;height:23px;flex:none;color:#185548}
+.import-chevron{margin-left:auto;transition:transform .15s}
+.class-import[open] .import-chevron{transform:rotate(180deg)}
+.class-import-content{padding-top:12px;border-top:1px solid #d7ddce;margin-top:10px}
+.class-import > summary:focus-visible{outline:3px solid #ce851e;outline-offset:4px;border-radius:4px}
+@media(prefers-reduced-motion:reduce){.import-chevron{transition:none}}
