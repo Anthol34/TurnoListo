@@ -773,6 +773,36 @@ input[type="color"] {
   align-items: center;
 }
 
+.slot-list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.slot-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.slot-row label {
+  display: grid !important;
+  align-items: stretch !important;
+  flex: 1 1 6.5rem;
+  min-width: 0;
+}
+
+.slot-row input,
+.slot-row select {
+  width: 100%;
+}
+
+.slot-del {
+  padding: 6px 10px;
+  min-inline-size: 36px;
+}
+
 .pending::before {
   content: "";
   display: inline-block;

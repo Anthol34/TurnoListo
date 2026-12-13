@@ -1,4 +1,4 @@
-import {days,clock,hours,overlaps} from '../domain/week.js';
+import {days,clock,hours,overlaps,sectionSlots} from '../domain/week.js';
 const defaults=[{"name":"Cajeros","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Barreros","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Cocina","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Apoyo","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Heladores","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Anfitriones","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]}];
 export const palette=['#0f766e','#b45309','#be123c','#1d4ed8','#7e22ce','#15803d','#0369a1','#c2410c','#0e7490','#a21caf'];
 const months=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -178,18 +178,26 @@ export function staffing(s,day){
  const active=sections(s).filter(z=>z.days.includes(day));
  if(!active.length)return '<p class="muted">Sin dotación configurada para este día.</p>';
  const metrics=active.map(z=>{
-  const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<z.b&&t.b>z.a);
-  const cuts=[...new Set([z.a,z.b,...shifts.flatMap(t=>[Math.max(t.a,z.a),Math.min(t.b,z.b)])])].sort((a,b)=>a-b);
-  const gaps=[];let missing=0,minimum=Infinity,covered=0;
+  const bands=sectionSlots(z);
+  const minA=Math.min(...bands.map(x=>x.a)),maxB=Math.max(...bands.map(x=>x.b));
+  const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<maxB&&t.b>minA);
+  const cuts=[...new Set([...bands.flatMap(x=>[x.a,x.b]),...shifts.flatMap(t=>[Math.max(minA,t.a),Math.min(maxB,t.b)])])].sort((a,b)=>a-b);
+  const gaps=[];let missing=0,worstLack=0,minCount=Infinity,maxReq=0,covered=0,required=0;
   cuts.slice(0,-1).forEach((a,i)=>{
-   const b=cuts[i+1],count=new Set(shifts.filter(t=>t.a<=a&&t.b>a).map(t=>t.p)).size;
-   const lack=Math.max(0,z.min-count);
-   minimum=Math.min(minimum,count);missing+=lack*(b-a);
-   covered+=Math.min(count,z.min)*(b-a);
+   const b=cuts[i+1];
+   const req=Math.max(0,...bands.filter(x=>x.a<=a&&b<=x.b).map(x=>x.min));
+   if(!req)return;
+   const count=new Set(shifts.filter(t=>t.a<=a&&t.b>a).map(t=>t.p)).size;
+   const lack=Math.max(0,req-count);
+   required+=req*(b-a);
+   covered+=Math.min(count,req)*(b-a);
+   missing+=lack*(b-a);
+   if(lack>worstLack){worstLack=lack;minCount=count;maxReq=req}
+   else if(!worstLack&&count<minCount){minCount=count;maxReq=req}
    if(lack){const last=gaps.at(-1);if(last&&last.b===a&&last.lack===lack)last.b=b;else gaps.push({a,b,lack})}
   });
-  const required=z.min*(z.b-z.a);
-  return {z,gaps,missing,minimum:Number.isFinite(minimum)?minimum:0,covered,required};
+  const detail=bands.length>1?`${clock(minA)}–${clock(maxB)} · ${bands.length} tramos`:`${clock(minA)}–${clock(maxB)}${z.relay?' · Relevo':''}`;
+  return {z,gaps,missing,minimum:Number.isFinite(minCount)?minCount:0,target:maxReq||bands[0].min,detail,covered,required};
  });
  const total=metrics.reduce((n,m)=>n+m.required,0),covered=metrics.reduce((n,m)=>n+m.covered,0);
  const missing=metrics.reduce((n,m)=>n+m.missing,0),complete=metrics.filter(m=>!m.gaps.length).length;
@@ -199,7 +207,7 @@ export function staffing(s,day){
  const summary='<div class="staff-kpis">'+kpi(percent+' %','Cobertura del día','Sobre la dotación configurada')+kpi(complete+' / '+active.length,'Secciones cubiertas','Durante toda su franja')+kpi(number(missing)+' h','Horas por cubrir','Suma de horas por persona',missing?'needs-staff':'')+'</div>';
  const cards=metrics.map(m=>{
   const {z,gaps}=m,ok=!gaps.length;
-  const head='<div class="staff-card-head"><h3>'+esc(z.name)+'</h3><span class="staff-status">'+(ok?'✓ Cubierta':'⚠ Falta personal')+'</span></div><div class="staff-count"><strong>'+m.minimum+'</strong><span>/ '+z.min+' personas mínimas</span></div><p class="staff-window">'+clock(z.a)+'–'+clock(z.b)+' · Menor presencia en esta franja</p>';
+  const head='<div class="staff-card-head"><h3>'+esc(z.name)+'</h3><span class="staff-status">'+(ok?'✓ Cubierta':'⚠ Falta personal')+'</span></div><div class="staff-count"><strong>'+m.minimum+'</strong><span>/ '+m.target+' personas mínimas</span></div><p class="staff-window">'+m.detail+'</p>';
   if(ok)return '<article class="staff-card staff-complete" style="--sec:'+esc(sectionColor(s,z.name))+'">'+head+'<p class="staff-ok">Cobertura completa</p></article>';
   const choices=gaps.map(g=>{
    const workers=staffingWorkers(s,z.name,day,g.a,g.b);

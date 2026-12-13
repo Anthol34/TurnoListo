@@ -5,6 +5,7 @@ export function hour(t){const [h,m]=t.split(':').map(Number);return h+m/60}
 export const hours=(s,p)=>s.shifts.filter(t=>t.p===p).reduce((n,t)=>n+t.b-t.a,0);
 export const overlaps=(a,b)=>a.d===b.d && a.a<b.b && b.a<a.b;
 export const ruleOf=(s,c)=>s.rules?.[c]||{minH:30,maxH:30,minD:4,maxD:5,lengths:[4,5,6,8]};
+export const sectionSlots=z=>(Array.isArray(z?.slots)&&z.slots.length?z.slots:[{a:z?.a??12,b:z?.b??16,min:z?.min??1}]).map(x=>({a:Number(x.a),b:Number(x.b),min:Number(x.min)})).sort((x,y)=>x.a-y.a);
 export function candidates(s,t,r,opts={}){
  const {onePerDay=false,primaryOnly=false}=opts;
  const primaryCounts=new Map();

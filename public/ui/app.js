@@ -4,7 +4,7 @@ import {hasWorkerSession,showWorker} from './worker.js';
 import {showLogin,renderAccountButton,openUserManagement} from './account.js';
 import {weeklyPlan} from '../domain/planner.js';
 import {roster,dayTimeline,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
-import {sectionForm,contractOrder,contractLabels} from './manage.js';
+import {sectionForm,slotRow,contractOrder,contractLabels} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps} from '../domain/week.js';
 import {openRoom,action,weekStart,hasSession,currentAccount} from '../data/room.js';
 
@@ -402,6 +402,22 @@ app.onclick=e=>{
 
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+ if(op==='add-section-slot'){
+  const list=app.querySelector('#section .slot-list');if(!list||list.querySelectorAll('.slot-row').length>=8)return;
+  const last=list.querySelector('.slot-row:last-of-type');
+  const nextA=last?Number(last.querySelector('[name=slot_b]').value):12;
+  const a=nextA>=24?12:nextA,b=Math.min(24,a+4);
+  list.querySelector('.actions').insertAdjacentHTML('beforebegin',slotRow({a,b,min:1},true));
+  const dels=list.querySelectorAll('.slot-del');dels.forEach(btn=>btn.disabled=dels.length<=1);
+  return;
+ }
+ if(op==='del-section-slot'){
+  const list=b.closest('.slot-list'),rows=list?.querySelectorAll('.slot-row');
+  if(!list||rows.length<=1)return;
+  b.closest('.slot-row').remove();
+  const dels=list.querySelectorAll('.slot-del');dels.forEach(btn=>btn.disabled=dels.length<=1);
+  return;
+ }
  if(op==='open-profile'){openProfile(id,b);return}
  if(op==='manage-users'){openUserManagement(init);return}
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
@@ -431,7 +447,11 @@ app.addEventListener('keydown',e=>{
 app.onsubmit=async e=>{
  e.preventDefault();const f=e.target,form=new FormData(f),fields=Object.fromEntries(form);
  try{
- if(f.id==='section')return save('section',{name:fields.name,min:+fields.min,a:hour(fields.a),b:hour(fields.b),days:form.getAll('days').map(Number),color:fields.color});
+ if(f.id==='section'){
+  const slots=[...f.querySelectorAll('.slot-row')].map(r=>({a:Number(r.querySelector('[name=slot_a]').value),b:Number(r.querySelector('[name=slot_b]').value),min:Number(r.querySelector('[name=slot_min]').value)}));
+  if(!slots.length||slots.some(sl=>sl.b<=sl.a||sl.min<1))throw Error('Revisa que cada tramo tenga salida posterior a la entrada y al menos 1 persona.');
+  return save('section',{name:fields.name,relay:fields.relay==='1',slots,a:Math.min(...slots.map(x=>x.a)),b:Math.max(...slots.map(x=>x.b)),min:Math.max(...slots.map(x=>x.min)),days:form.getAll('days').map(Number),color:fields.color});
+ }
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}
