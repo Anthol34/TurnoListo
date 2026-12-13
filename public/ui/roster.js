@@ -152,10 +152,31 @@ export function classGrid(blocks){
  return `<div class="scrollgrid classgrid" tabindex="0" role="region" aria-label="Horario universitario semanal"><table><thead><tr><th></th>${shortDays.map(d=>`<th>${d}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${extraHtml}`;
 }
 export function staffing(s,day){
- return sections(s).filter(z=>z.days.includes(day)).map(z=>{
- const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<z.b&&t.b>z.a);
- const cuts=[...new Set([z.a,z.b,...shifts.flatMap(t=>[Math.max(t.a,z.a),Math.min(t.b,z.b)])])].sort((a,b)=>a-b);
- const gaps=[];cuts.slice(0,-1).forEach((v,i)=>{const lack=z.min-new Set(shifts.filter(t=>t.a<=v&&t.b>v).map(t=>t.p)).size;if(lack>0)gaps.push(clock(v)+'–'+clock(cuts[i+1])+': faltan '+lack)});
- return '<div class="row"><span class="pill sec-badge" style="--sec:'+esc(sectionColor(s,z.name))+'">'+esc(z.name)+'</span> · mínimo '+z.min+' de '+clock(z.a)+' a '+clock(z.b)+'<br>'+ (gaps.join(' · ')||'Cobertura completa')+'</div>'
- }).join('')||'Sin dotación configurada para este día.';
+ const active=sections(s).filter(z=>z.days.includes(day));
+ if(!active.length)return '<p class="muted">Sin dotación configurada para este día.</p>';
+ const metrics=active.map(z=>{
+  const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<z.b&&t.b>z.a);
+  const cuts=[...new Set([z.a,z.b,...shifts.flatMap(t=>[Math.max(t.a,z.a),Math.min(t.b,z.b)])])].sort((a,b)=>a-b);
+  const gaps=[];let missing=0,minimum=Infinity,covered=0;
+  cuts.slice(0,-1).forEach((a,i)=>{
+   const b=cuts[i+1],count=new Set(shifts.filter(t=>t.a<=a&&t.b>a).map(t=>t.p)).size;
+   const lack=Math.max(0,z.min-count);
+   minimum=Math.min(minimum,count);missing+=lack*(b-a);
+   covered+=Math.min(count,z.min)*(b-a);
+   if(lack){const last=gaps.at(-1);if(last&&last.b===a&&last.lack===lack)last.b=b;else gaps.push({a,b,lack})}
+  });
+  const required=z.min*(z.b-z.a);
+  return {z,gaps,missing,minimum:Number.isFinite(minimum)?minimum:0,covered,required};
+ });
+ const total=metrics.reduce((n,m)=>n+m.required,0),covered=metrics.reduce((n,m)=>n+m.covered,0);
+ const missing=metrics.reduce((n,m)=>n+m.missing,0),complete=metrics.filter(m=>!m.gaps.length).length;
+ const number=n=>new Intl.NumberFormat('es',{maximumFractionDigits:1}).format(n);
+ const percent=total?Math.round(100*covered/total):100;
+ const kpi=(value,label,detail,cls='')=>'<div class="staff-kpi '+cls+'"><span class="staff-kpi-label">'+label+'</span><strong>'+value+'</strong><small>'+detail+'</small></div>';
+ const summary='<div class="staff-kpis">'+kpi(percent+' %','Cobertura del día','Sobre la dotación configurada')+kpi(complete+' / '+active.length,'Secciones cubiertas','Durante toda su franja')+kpi(number(missing)+' h','Horas por cubrir','Suma de horas por persona',missing?'needs-staff':'')+'</div>';
+ const cards=metrics.map(m=>{
+  const {z,gaps}=m,ok=!gaps.length;
+  return '<article class="staff-card '+(ok?'staff-complete':'staff-short')+'" style="--sec:'+esc(sectionColor(s,z.name))+'"><div class="staff-card-head"><h3>'+esc(z.name)+'</h3><span class="staff-status">'+(ok?'✓ Cubierta':'⚠ Falta personal')+'</span></div><div class="staff-count"><strong>'+m.minimum+'</strong><span>/ '+z.min+' personas mínimas</span></div><p class="staff-window">'+clock(z.a)+'–'+clock(z.b)+' · Menor presencia en esta franja</p>'+(ok?'<p class="staff-ok">Cobertura completa</p>':'<details class="staff-gaps"><summary>'+number(m.missing)+' h por cubrir · Ver franjas</summary><ul>'+gaps.map(g=>'<li><span>'+clock(g.a)+'–'+clock(g.b)+'</span><strong>Faltan '+g.lack+'</strong></li>').join('')+'</ul></details>')+'</article>';
+ }).join('');
+ return summary+'<div class="staff-sections">'+cards+'</div>';
 }
