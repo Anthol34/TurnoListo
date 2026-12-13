@@ -79,7 +79,7 @@ function team(){
  const ok=!employeeNeedsReview(s,p);
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
- return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+button('employee-pin','PIN',p.id,true)+button('copy-employee-access','Copiar acceso',p.id,true)+'</div></article>';
+ return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+button('employee-pin','PIN',p.id,true)+button('copy-employee-access','Copiar acceso',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
  });
  return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
 }
@@ -403,6 +403,7 @@ app.onclick=e=>{
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));
  if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
  if(op==='leave-approve'||op==='leave-deny'){return decidePermission(id,op==='leave-approve'?'approve':'deny',b.dataset.date)}
+ if(op==='whatsapp-employee-access'){shareEmployeeWhatsApp(id,b);return}
  if(op==='copy-employee-access'){copyEmployeeAccess(id,b);return}
  if(op==='employee-pin'){openEmployeePin(id);return}
  if(op==='person-classes'){classPersonId=id;tab='Clases';render();return}
@@ -428,33 +429,55 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
+async function employeeAccessText(id){
+ const p=person(id);if(!p)throw Error('Empleado no encontrado.');
+ const credential=await action('pin_info',{person:id});
+ if(!credential.active)throw Error('El acceso de '+p.name+' está desactivado. Habilítalo desde PIN.');
+ return 'Tu acceso a TurnoListo\nNombre: '+p.name+'\nPIN: '+credential.pin+'\nEntra en: '+location.origin+'/\nElige Empleado, selecciona tu nombre e introduce el PIN.';
+}
 async function copyEmployeeAccess(id,trigger){
  const p=person(id);if(!p||trigger.disabled)return;
  const label=trigger.textContent;trigger.disabled=true;trigger.textContent='Preparando…';trigger.setAttribute('aria-busy','true');
  try{
-  const credential=await action('pin_info',{person:id});
-  if(!credential.active){flash('El acceso de '+p.name+' está desactivado. Habilítalo desde PIN.');return}
-  const text='Tu acceso a TurnoListo\nNombre: '+p.name+'\nPIN: '+credential.pin+'\nEntra en: '+location.origin+'/\nElige Empleado, selecciona tu nombre e introduce el PIN.';
+  const text=await employeeAccessText(id);
   try{await navigator.clipboard.writeText(text);flash('Acceso de '+p.name+' copiado.')}
   catch{showAccessCopy(text,id)}
  }catch(e){flash(e.message)}
  finally{trigger.disabled=false;trigger.textContent=label;trigger.removeAttribute('aria-busy')}
 }
-function showAccessCopy(text,personId){
+async function shareEmployeeWhatsApp(id,trigger){
+ if(trigger.disabled)return;
+ // Open during the tap so mobile browsers retain the user activation.
+ let popup;try{popup=window.open('about:blank','_blank');if(popup){popup.opener=null;popup.document.title='Preparando acceso';popup.document.body.textContent='Preparando el mensaje para WhatsApp…'}}catch{popup=null}
+ const label=trigger.textContent;trigger.disabled=true;trigger.textContent='Preparando…';trigger.setAttribute('aria-busy','true');
+ try{
+  const text=await employeeAccessText(id),url='https://wa.me/?text='+encodeURIComponent(text);
+  if(popup&&!popup.closed){popup.location.replace(url);flash('Mensaje preparado para compartir por WhatsApp.')}
+  else showAccessCopy(text,id,url);
+ }catch(e){if(popup&&!popup.closed)popup.close();flash(e.message)}
+ finally{trigger.disabled=false;trigger.textContent=label;trigger.removeAttribute('aria-busy')}
+}
+function showAccessCopy(text,personId,whatsappUrl){
  const dialog=document.createElement('dialog');dialog.id='copy-access-modal';dialog.setAttribute('aria-labelledby','copy-access-title');
  dialog.innerHTML='<h2 id="copy-access-title">Compartir acceso</h2><p>El navegador no permitió la copia automática. Puedes copiar el texto de abajo.</p><label>Datos de acceso<textarea rows="7" readonly></textarea></label><p role="status" aria-live="polite"></p><div class="actions"><button type="button" class="copy-access">Copiar texto</button><button type="button" class="soft copy-close">Cerrar</button></div>';
  const area=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]');area.value=text;
+ if(whatsappUrl){
+ dialog.querySelector('h2').textContent='Compartir por WhatsApp';
+ dialog.querySelector('p').textContent='Pulsa Abrir WhatsApp para elegir a quién enviarle estos datos.';
+ const link=document.createElement('a');link.href=whatsappUrl;link.target='_blank';link.rel='noopener noreferrer';link.className='button';link.textContent='Abrir WhatsApp';
+ dialog.querySelector('.actions').prepend(link);
+ }
  dialog.querySelector('.copy-access').onclick=async()=>{
   area.focus();area.select();
   try{await navigator.clipboard.writeText(text);status.textContent='Datos copiados.'}
   catch{status.textContent='Mantén pulsado el texto y elige Copiar, o usa Ctrl+C en PC.'}
  };
  dialog.querySelector('.copy-close').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{dialog.remove();[...app.querySelectorAll('[data-op=copy-employee-access]')].find(b=>b.dataset.id===personId)?.focus()},{once:true});
+ dialog.addEventListener('close',()=>{dialog.remove();[...app.querySelectorAll(whatsappUrl?'[data-op=whatsapp-employee-access]':'[data-op=copy-employee-access]')].find(b=>b.dataset.id===personId)?.focus()},{once:true});
  document.body.append(dialog);dialog.showModal();area.focus();area.select();
  dialog.addEventListener('keydown',e=>{
   if(e.key!=='Tab')return;
-  const controls=[area,...dialog.querySelectorAll('button')],first=controls[0],last=controls.at(-1);
+  const controls=[area,...dialog.querySelectorAll('button,a[href]')],first=controls[0],last=controls.at(-1);
   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
  });
 }
