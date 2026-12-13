@@ -1097,3 +1097,17 @@ input[type="color"] {
  #staff-modal .staff-worker{align-items:stretch}#staff-modal .staff-worker>div{flex:1 1 170px}
  #staff-modal .staff-worker button{flex:1 1 100px}
 }
+
+/* Weekly proposal dialog; the payroll table retains its existing styles. */
+#plan-modal{width:min(850px,calc(100% - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid #c6d3c7;border-radius:16px;overflow:auto;overscroll-behavior:contain;color:#183e38}
+.plan-modal-head{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;gap:12px;padding:18px 22px;background:#fffef8;border-bottom:1px solid #d8e1d4}
+.plan-modal-head>div{flex:1;min-width:0}#plan-modal h2{font-size:1.25rem;line-height:1.3;margin:0 0 5px}
+#plan-modal-description{font-size:.85rem;line-height:1.5;color:#506358;margin:0}
+#plan-body{padding:0 18px}#plan-status{margin:14px 22px;font-size:.9rem}
+#plan-modal .plan-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+#plan-modal .plan-row{margin:0;padding:12px;cursor:pointer;min-height:44px}
+#plan-modal input[type=checkbox]{width:22px;height:22px;flex-shrink:0}
+.plan-modal-footer{position:sticky;bottom:0;background:#fffef8;border-top:1px solid #d8e1d4;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}
+#plan-count{margin-right:auto;font-size:.85rem}
+#plan-modal button{min-height:44px}
+@media(max-width:600px){#plan-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}.plan-modal-head{padding:16px}#plan-modal h2{font-size:1.08rem}#plan-body{padding:0 14px}#plan-status{margin:12px 16px}.plan-modal-footer button{flex:1 1 auto}#plan-count{flex-basis:100%}}

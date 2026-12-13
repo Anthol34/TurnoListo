@@ -46,11 +46,6 @@ function daily(){
  }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
 }
-function planPanel(){
- if(proposal===null)return '<p class="muted">Completa automáticamente los huecos de lunes a domingo sin chocar con clases ni reglas.</p><div class="actions">'+button('draft','Rellenar semana automáticamente')+button('read','Actualizar', '',true)+'</div>';
- if(!proposal.length)return '<p role="status">No hay turnos adicionales que encajen en los huecos de la semana con las reglas actuales.</p>'+button('read','Actualizar', '',true);
- return '<form id="plan"><h3>Propuesta semanal ('+proposal.length+' turnos)</h3><p>Marca los turnos que quieres asignar.</p><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row sec-card" style="--sec:'+safe(sectionColor(data.state,t.sec))+'"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d].slice(0,3)+'</strong> · '+safe(name(t.p))+'<br><span class="pill sec-badge">'+safe(t.sec)+'</span> '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="actions"><button>Asignar seleccionados</button>'+button('discard','Descartar', '',true)+'</div></form>';
-}
 function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:Number(f.a.value),b:Number(f.b.value)};
  const people=candidates(data.state,t);f.person.innerHTML=opts(people.map(x=>[x.id,x.name]))||'<option value="">Nadie disponible</option>';f.querySelector('button').disabled=!people.length;
@@ -85,7 +80,7 @@ function classes(){
 function render(){
 
  const w=weekMeta(weekStart());
- const screens={Nómina:()=>'<section class="panel"><h2>Rellenar semana automáticamente</h2>'+planPanel()+'</section>'+roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
+ const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
@@ -224,6 +219,60 @@ staffBody.onclick=async e=>{
 };
 
 
+
+const planModal=document.createElement('dialog');
+planModal.id='plan-modal';
+planModal.setAttribute('aria-labelledby','plan-modal-title');
+planModal.setAttribute('aria-describedby','plan-modal-description');
+planModal.innerHTML='<div class="plan-modal-head"><div><h2 id="plan-modal-title" tabindex="-1">Propuesta semanal</h2><p id="plan-modal-description">Revisa los turnos propuestos y desmarca los que prefieras omitir.</p></div><button type="button" class="soft" id="plan-close">Cerrar</button></div><p id="plan-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="plan-body"></div>';
+document.body.append(planModal);
+const planStatus=planModal.querySelector('#plan-status'),planBody=planModal.querySelector('#plan-body'),planClose=planModal.querySelector('#plan-close');
+let planSaving=false,planRun=0,planSnapshot=null;
+function openPlanModal(){
+ const run=++planRun;
+ planBody.replaceChildren();planStatus.textContent='Buscando turnos para completar la semana…';planStatus.classList.add('pending');
+ planModal.querySelector('h2').textContent='Propuesta · '+weekMeta(weekStart()).label;
+ planModal.showModal();planModal.querySelector('h2').focus();
+ requestAnimationFrame(()=>setTimeout(()=>{
+  if(!planModal.open||run!==planRun)return;
+  try{
+   planSnapshot=structuredClone(data.state);proposal=weeklyPlan(planSnapshot,sections(planSnapshot));
+   planStatus.textContent=proposal.length?proposal.length+' turnos propuestos.':'No hay turnos adicionales que encajen en los huecos de esta semana con las reglas actuales.';
+   if(!proposal.length)return;
+   planBody.innerHTML='<form id="plan"><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row sec-card" style="--sec:'+safe(sectionColor(data.state,t.sec))+'"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d]+'</strong> · '+safe(name(t.p))+'<br><span class="pill sec-badge">'+safe(t.sec)+'</span> '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="plan-modal-footer"><span id="plan-count"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
+   planBody.querySelector('#plan-discard').onclick=()=>planModal.close();
+   const form=planBody.querySelector('form'),submit=form.querySelector('[type=submit]');
+   function count(){const n=form.querySelectorAll('[name=pick]:checked').length;planBody.querySelector('#plan-count').textContent=n+' seleccionados';submit.disabled=n===0}
+   form.onchange=count;count();
+   form.onsubmit=async e=>{
+    e.preventDefault();if(planSaving)return;
+    const chosen=[...form.querySelectorAll('[name=pick]:checked')].map(el=>proposal[Number(el.value)]);if(!chosen.length)return;
+    planSaving=true;planBody.inert=true;planBody.setAttribute('aria-busy','true');planClose.disabled=true;
+    submit.textContent='Asignando…';planStatus.textContent='Guardando '+chosen.length+' turnos…';planStatus.classList.add('pending');
+    try{
+     const ok=await save('plan',{expected:planSnapshot,plan:chosen});
+     planBody.replaceChildren();
+     planStatus.textContent=ok?chosen.length+' turnos asignados. La nómina está actualizada.':notice.textContent+' Cierra y vuelve a generar la propuesta.';
+    }finally{
+     planSaving=false;planBody.inert=false;planBody.removeAttribute('aria-busy');planClose.disabled=false;planStatus.classList.remove('pending');planStatus.tabIndex=-1;planStatus.focus();
+    }
+   };
+  }catch(e){planStatus.textContent='No se pudo generar la propuesta. '+e.message}
+  finally{planStatus.classList.remove('pending')}
+ },0));
+}
+planClose.onclick=()=>planModal.close();
+planModal.addEventListener('cancel',e=>{if(planSaving)e.preventDefault()});
+planModal.addEventListener('close',()=>{planRun++;proposal=null;app.querySelector('[data-op=draft]')?.focus()});
+planModal.addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return;
+ const controls=[...planModal.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
+ if(!controls.length){e.preventDefault();planModal.querySelector('h2').focus();return}
+ const first=controls[0],last=controls.at(-1),active=document.activeElement;
+ if(e.shiftKey&&(active===first||!controls.includes(active))){e.preventDefault();last.focus()}
+ else if(!e.shiftKey&&(active===last||!controls.includes(active))){e.preventDefault();first.focus()}
+});
+
 async function switchWeek(targetIso){
  try{data=await openRoom(targetIso);proposal=null;render();flash('Semana del '+weekMeta(targetIso).label)}
  catch(e){flash(e.message)}
@@ -250,15 +299,14 @@ app.onclick=e=>{
  if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
  if(op==='person-classes'){classPersonId=id;tab='Clases';render();return}
  if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
- if(op==='draft'){b.disabled=true;b.textContent='Armando semana…';requestAnimationFrame(()=>setTimeout(()=>{if(b.isConnected){proposal=weeklyPlan(data.state,sections(data.state));render();document.querySelector('#plan')?.scrollIntoView({block:'nearest'})}},0));return}
- if(op==='discard'){proposal=null;render();return}
+ if(op==='draft'){openPlanModal();return}
  if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state,weekStart()).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
  if(op==='remove-class'){const list=data.state.classes.filter(c=>c.p===classPersonId).filter((_,i)=>i!==Number(id));return save('classes',{person:classPersonId,blocks:list})}
  save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
 app.onchange=e=>{if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}if(e.target.id==='class-person'){classPersonId=e.target.value;render();return}if(e.target.id==='roster-area'){rosterArea=e.target.value;render();document.querySelector('#roster-area')?.focus();return}if(e.target.id==='employee-picker'){employeeId=e.target.value;render();return}if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift()};
 app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));
  try{const form=new FormData(f);
- if(f.id==='plan'){const chosen=form.getAll('pick').map(i=>proposal[Number(i)]);if(!chosen.length)throw Error('Selecciona al menos un turno.');return save('plan',{expected:data.state,plan:chosen})}
+
  if(f.id==='scan-review'){
   const blocks=[...f.querySelectorAll('.filters')].filter(r=>r.querySelector('[name=use]').checked).map(r=>({d:Number(r.querySelector('select').value),a:hour(r.querySelector('[name=a]').value),b:hour(r.querySelector('[name=b]').value)}));
   if(!blocks.length||blocks.some(b=>b.b<=b.a))throw Error('Selecciona franjas con el fin posterior al inicio.');
