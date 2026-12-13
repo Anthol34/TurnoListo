@@ -228,6 +228,16 @@ planModal.innerHTML='<div class="plan-modal-head"><div><h2 id="plan-modal-title"
 document.body.append(planModal);
 const planStatus=planModal.querySelector('#plan-status'),planBody=planModal.querySelector('#plan-body'),planClose=planModal.querySelector('#plan-close');
 let planSaving=false,planRun=0,planSnapshot=null;
+function groupedProposal(){
+ const indexed=proposal.map((t,i)=>({...t,index:i}));
+ const dates=weekMeta(weekStart()).dates;
+ return days.map((label,d)=>{
+  const turns=indexed.filter(t=>t.d===d);
+  if(!turns.length)return '';
+  const areas=[...new Set(turns.map(t=>t.sec))].sort((a,b)=>a.localeCompare(b,'es'));
+  return '<fieldset class="plan-day" data-plan-day="'+d+'"><legend>'+label+' '+dates[d].getUTCDate()+'</legend><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label><span data-day-count="'+d+'"></span></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div></section>').join('')+'</fieldset>';
+ }).join('');
+}
 function openPlanModal(){
  const run=++planRun;
  planBody.replaceChildren();planStatus.textContent='Buscando turnos para completar la semana…';planStatus.classList.add('pending');
@@ -239,11 +249,23 @@ function openPlanModal(){
    planSnapshot=structuredClone(data.state);proposal=weeklyPlan(planSnapshot,sections(planSnapshot));
    planStatus.textContent=proposal.length?proposal.length+' turnos propuestos.':'No hay turnos adicionales que encajen en los huecos de esta semana con las reglas actuales.';
    if(!proposal.length)return;
-   planBody.innerHTML='<form id="plan"><div class="grid plan-grid">'+proposal.map((t,i)=>'<label class="plan-row sec-card" style="--sec:'+safe(sectionColor(data.state,t.sec))+'"><input name="pick" type="checkbox" checked value="'+i+'"><span><strong>'+days[t.d]+'</strong> · '+safe(name(t.p))+'<br><span class="pill sec-badge">'+safe(t.sec)+'</span> '+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div><div class="plan-modal-footer"><span id="plan-count"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
+   planBody.innerHTML='<form id="plan">'+groupedProposal()+'<div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
    planBody.querySelector('#plan-discard').onclick=()=>planModal.close();
    const form=planBody.querySelector('form'),submit=form.querySelector('[type=submit]');
-   function count(){const n=form.querySelectorAll('[name=pick]:checked').length;planBody.querySelector('#plan-count').textContent=n+' seleccionados';submit.disabled=n===0}
-   form.onchange=count;count();
+   function count(){
+    const n=form.querySelectorAll('[name=pick]:checked').length;
+    planBody.querySelector('#plan-count').textContent=n+' de '+proposal.length+' seleccionados';submit.disabled=n===0;
+    form.querySelectorAll('[data-plan-day]').forEach(group=>{
+     const choices=[...group.querySelectorAll('[name=pick]')],selected=choices.filter(el=>el.checked).length;
+     const bulk=group.querySelector('[data-select-day]');
+     bulk.checked=selected===choices.length;bulk.indeterminate=selected>0&&selected<choices.length;
+     group.querySelector('[data-day-count]').textContent=selected+' / '+choices.length+' turnos';
+    });
+   }
+   form.onchange=e=>{
+    if(e.target.matches('[data-select-day]'))e.target.closest('[data-plan-day]').querySelectorAll('[name=pick]').forEach(el=>{el.checked=e.target.checked});
+    count();
+   };count();
    form.onsubmit=async e=>{
     e.preventDefault();if(planSaving)return;
     const chosen=[...form.querySelectorAll('[name=pick]:checked')].map(el=>proposal[Number(el.value)]);if(!chosen.length)return;

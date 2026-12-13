@@ -1111,3 +1111,15 @@ input[type="color"] {
 #plan-count{margin-right:auto;font-size:.85rem}
 #plan-modal button{min-height:44px}
 @media(max-width:600px){#plan-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}.plan-modal-head{padding:16px}#plan-modal h2{font-size:1.08rem}#plan-body{padding:0 14px}#plan-status{margin:12px 16px}.plan-modal-footer button{flex:1 1 auto}#plan-count{flex-basis:100%}}
+
+#plan-modal .plan-day{display:block;min-width:0;border:1px solid #d6e0d3;border-radius:12px;margin:16px 0;padding:10px 14px 14px}
+#plan-modal .plan-day legend{padding:0 7px;font-size:1rem;font-weight:700}
+.plan-day-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.plan-day-tools label{display:flex;align-items:center;gap:9px;font-size:.85rem;min-height:44px;cursor:pointer}
+.plan-day-tools>span{font-size:.8rem;color:#506358}
+.plan-section h4{margin:12px 0 6px}
+#plan-modal .plan-section .plan-grid{gap:8px}
+#plan-modal .plan-row{border:1px solid #dce3d8;border-radius:8px;background:#fffef8}
+#plan-modal .plan-row:has(input:not(:checked)){background:#f0f2eb;color:#506358}
+#plan-modal input[type=checkbox]:focus-visible{outline:3px solid #bd7114;outline-offset:3px}
+@media(max-width:600px){#plan-modal .plan-day{padding:8px 10px 12px}.plan-day-tools{gap:0}.plan-day-tools>span{padding-left:31px}.plan-section h4{margin-top:10px}}
