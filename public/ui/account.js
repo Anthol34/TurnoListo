@@ -1,16 +1,39 @@
+import {workerDirectory,loginWorker,showWorker} from './worker.js';
 import {signIn,signOut,currentAccount,manageUsers,changePassword,action} from '../data/room.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function showLogin(onSuccess){
- document.body.classList.add('signed-out');
+ document.body.classList.add('signed-out');document.body.classList.remove('worker-view');
  const app=document.querySelector('#app');
  document.querySelector('#identity').replaceChildren();
- app.innerHTML='<section class="login-panel panel"><img src="/icon.svg" width="46" height="46" alt=""><h1>Bienvenido a TurnoListo</h1><p>Ingresa para gestionar los horarios del local.</p><form id="login"><label>Usuario<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="24"></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button type="button" id="login-reveal" class="soft" aria-pressed="false">Mostrar contraseña</button><p id="login-status" role="status" aria-live="polite"></p><button type="submit">Iniciar sesión</button></form></section>';
+ app.innerHTML='<section class="login-panel panel"><img src="/icon.svg" width="46" height="46" alt=""><h1>Bienvenido a TurnoListo</h1><p>Elige cómo quieres entrar.</p><div class="login-switch" role="tablist" aria-label="Tipo de acceso"><button type="button" role="tab" id="manager-tab" aria-controls="manager-panel" aria-selected="true">Encargado</button><button type="button" role="tab" id="worker-tab" aria-controls="worker-panel" aria-selected="false" tabindex="-1">Empleado</button></div><section id="manager-panel" role="tabpanel" aria-labelledby="manager-tab"><form id="login"><label>Usuario<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="24"></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label><button type="button" id="login-reveal" class="soft" aria-pressed="false">Mostrar contraseña</button><p id="login-status" role="status" aria-live="polite"></p><button type="submit">Iniciar sesión</button></form></section><section id="worker-panel" role="tabpanel" aria-labelledby="worker-tab" hidden><form id="worker-login"><label>Tu nombre<select name="person" required><option value="">Cargando empleados…</option></select></label><label>PIN de seis dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label><p id="worker-login-status" role="status" aria-live="polite"></p><button type="submit">Entrar con PIN</button></form><p class="muted">Pide tu PIN al encargado.</p></section></section>';
  const form=app.querySelector('form'),status=app.querySelector('#login-status'),submit=form.querySelector('[type=submit]');
  form.querySelector('#login-reveal').onclick=e=>{const visible=form.password.type==='password';form.password.type=visible?'text':'password';e.currentTarget.textContent=visible?'Ocultar contraseña':'Mostrar contraseña';e.currentTarget.setAttribute('aria-pressed',String(visible))};
  form.onsubmit=async e=>{
  e.preventDefault();e.stopPropagation();if(submit.disabled)return;
  submit.disabled=true;submit.textContent='Ingresando…';status.textContent='Comprobando tus datos…';status.className='pending';
  try{await signIn(form.username.value,form.password.value);await onSuccess()}catch(e){status.textContent=e.message;form.password.value='';form.password.focus()}finally{submit.disabled=false;submit.textContent='Iniciar sesión';status.classList.remove('pending')}
+ };
+ const managerTab=app.querySelector('#manager-tab'),workerTab=app.querySelector('#worker-tab');
+ const workerForm=app.querySelector('#worker-login'),workerStatus=app.querySelector('#worker-login-status');
+ let loaded=false,loading=false;
+ async function choose(worker){
+ managerTab.setAttribute('aria-selected',String(!worker));workerTab.setAttribute('aria-selected',String(worker));
+ managerTab.tabIndex=worker?-1:0;workerTab.tabIndex=worker?0:-1;
+ app.querySelector('#manager-panel').hidden=worker;app.querySelector('#worker-panel').hidden=!worker;
+ if(!worker||loaded||loading)return;
+ loading=true;const submit=workerForm.querySelector('button');submit.disabled=true;workerStatus.textContent='Cargando empleados…';workerStatus.className='pending';
+ try{const people=await workerDirectory();workerForm.person.innerHTML='<option value="">Selecciona tu nombre</option>'+people.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');loaded=true;workerStatus.textContent=people.length?'':'No hay accesos habilitados. Consulta al encargado.'}
+ catch(e){workerStatus.textContent=e.message;const retry=document.createElement('button');retry.type='button';retry.textContent='Reintentar';retry.onclick=()=>{retry.remove();choose(true)};workerStatus.append(retry)}
+ finally{loading=false;submit.disabled=false;workerStatus.classList.remove('pending')}
+ }
+ managerTab.onclick=()=>choose(false);workerTab.onclick=()=>choose(true);
+ app.querySelector('.login-switch').onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const worker=e.key==='ArrowRight';choose(worker);(worker?workerTab:managerTab).focus()};
+ workerForm.onsubmit=async e=>{
+ e.preventDefault();e.stopPropagation();const submit=workerForm.querySelector('button');if(submit.disabled)return;
+ submit.disabled=true;workerStatus.textContent='Comprobando PIN…';workerStatus.className='pending';
+ try{await loginWorker(workerForm.person.value,workerForm.pin.value);await showWorker(()=>showLogin(onSuccess))}
+ catch(e){workerStatus.textContent=e.message;workerForm.pin.value='';workerForm.pin.focus()}
+ finally{submit.disabled=false;workerStatus.classList.remove('pending')}
  };
  form.username.focus();
 }

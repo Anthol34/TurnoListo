@@ -191,7 +191,7 @@ export function staffing(s,day){
 export function staffingWorkers(s,section,day,a,b){
  const probe={d:day,a,b};
  const leaveOwners=new Set(s.requests.filter(r=>r.state==='accepted'&&s.shifts.some(t=>t.id===r.id&&overlaps(t,probe))).map(r=>r.owner));
- return s.people.filter(p=>p.skills.includes(section)&&!leaveOwners.has(p.id)&&![...s.shifts,...s.classes].some(t=>t.p===p.id&&overlaps(t,probe))).map(p=>{
+ return s.people.filter(p=>!(s.time_off||[]).some(x=>x.p===p.id&&x.d===day)&&p.skills.includes(section)&&!leaveOwners.has(p.id)&&![...s.shifts,...s.classes].some(t=>t.p===p.id&&overlaps(t,probe))).map(p=>{
   const rule=ruleOf(s,p.contract),warnings=[],total=hours(s,p.id)+b-a;
   if(total>rule.maxH)warnings.push('+'+(total-rule.maxH)+' h sobre el máximo');
   if(!rule.lengths.includes(b-a))warnings.push('Duración fuera de regla');

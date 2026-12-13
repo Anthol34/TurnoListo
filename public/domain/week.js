@@ -8,7 +8,7 @@ export function candidates(s,t,r){
  return s.people.filter(p=>{
  const work=s.shifts.filter(x=>x.p===p.id && x.id!==t.id),rule=s.rules[p.contract];
  const leaves=s.requests.filter(q=>q.owner===p.id&&q.state==='accepted').map(q=>s.shifts.find(x=>x.id===q.id));
- return p.id!==t.p && !r?.declined.includes(p.id) && p.skills.includes(t.sec) && ![...work,...s.classes.filter(x=>x.p===p.id),...leaves].some(x=>overlaps(x,t)) && hours(s,p.id)+t.b-t.a<=rule.maxH && new Set([...work,t].map(x=>x.d)).size<=rule.maxD && rule.lengths.includes(t.b-t.a);
+ return !(s.time_off||[]).some(x=>x.p===p.id&&x.d===t.d) && p.id!==t.p && !r?.declined.includes(p.id) && p.skills.includes(t.sec) && ![...work,...s.classes.filter(x=>x.p===p.id),...leaves].some(x=>overlaps(x,t)) && hours(s,p.id)+t.b-t.a<=rule.maxH && new Set([...work,t].map(x=>x.d)).size<=rule.maxD && rule.lengths.includes(t.b-t.a);
  }).sort((a,b)=>hours(s,a.id)-hours(s,b.id)||a.name.localeCompare(b.name));
 }
 export function parseClasses(csv){

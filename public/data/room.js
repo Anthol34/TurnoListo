@@ -25,7 +25,7 @@ export function clearSession(){persist(null);account=null;window.dispatchEvent(n
 export async function signIn(username,password){
  const name=username.trim().toLowerCase();if(!/^[a-z0-9_]{3,24}$/.test(name))throw Error('Revisa tu usuario y contraseña.');
  let s;try{s=await request('/auth/v1/token?grant_type=password',{email:name+'@users.turnolisto.invalid',password})}catch(e){throw Error(e.message.includes('Demasiados')?e.message:'No se pudo iniciar sesión. Revisa tu usuario y contraseña.')}
- persist(s);
+ persist(s);sessionStorage.removeItem('tl.worker');
  try{account=await action('account');return account}catch(e){persist(null);throw e}
 }
 export async function signOut(){

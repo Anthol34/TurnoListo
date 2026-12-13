@@ -1,3 +1,4 @@
+import {hasWorkerSession,showWorker} from './worker.js';
 import {showLogin,renderAccountButton} from './account.js';
 import {weeklyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
@@ -20,11 +21,25 @@ const button=(op,label,id='',soft=false)=>`<button type="button" data-op="${op}"
 const slot=t=>`${days[t.d]} · ${clock(t.a)}–${clock(t.b)}`;
 function flash(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',6500)}
 function title(h,sub,tag){return `<section class="hero"><div><small>Semana del ${weekMeta(weekStart()).label}</small><h1>${h}</h1><p>${sub}</p></div><div class="ticket">${tag}</div></section>`}
+function permissionCards(){
+ const requests=data.leave_requests||[];
+ if(!requests.length)return '';
+ const states={pending:'Por revisar',covering:'Buscando relevo',approved:'Aprobado',denied:'Denegado',cancelled:'Retirado'};
+ return '<h2>Permisos por día</h2><section class="grid">'+[...requests].sort((a,b)=>(a.state==='pending'?0:1)-(b.state==='pending'?0:1)||a.day.localeCompare(b.day)).map(r=>{
+ const date=new Date(r.day+'T12:00:00Z').toLocaleDateString('es',{weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+ return '<article class="card"><div class="line"><h3>'+safe(name(r.person))+'</h3>'+badge(states[r.state],r.state==='pending'||r.state==='covering')+'</div><p><strong>'+safe(date)+'</strong></p>'+(r.reason?'<p>'+safe(r.reason)+'</p>':'')+(r.state==='pending'?'<p class="muted">Si tiene turnos, el permiso se confirma cuando se cubran todos.</p><div class="actions"><button type="button" data-op="leave-approve" data-id="'+r.id+'" data-date="'+r.day+'">Aprobar y buscar relevo</button><button type="button" class="soft" data-op="leave-deny" data-id="'+r.id+'" data-date="'+r.day+'">Denegar</button></div>':r.state==='covering'?'<p class="muted">Esperando la aceptación de los relevos.</p>':'')+'</article>';
+ }).join('')+'</section>';
+}
+async function decidePermission(id,decision,date){
+ const ok=await save('leave_decide',{id,decision});
+ if(ok&&decision==='approve'){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const week=d.toISOString().slice(0,10);if(week!==weekStart())await switchWeek(week)}
+}
+
 function coverage(){
  const s=data.state,active=s.requests.filter(r=>['open','offered'].includes(r.state));
- return title('Coberturas','Encuentra quién puede cubrir el turno y gestiona las coberturas.',active.length+' pendientes')+
- (s.requests.length?'':'<div class="panel">Sin solicitudes de cobertura en esta semana.</div>')+
- '<section class="grid">'+
+ return title('Coberturas','Encuentra quién puede cubrir el turno y gestiona las coberturas.',(active.length+(data.leave_requests||[]).filter(r=>r.state==='pending').length)+' pendientes')+
+ ((s.requests.length||(data.leave_requests||[]).length)?'':'<div class="panel">Sin solicitudes de cobertura en esta semana.</div>')+
+ permissionCards()+'<section class="grid">'+
  [...s.requests].sort((a,b)=>['open','offered','accepted','denied'].indexOf(a.state)-['open','offered','accepted','denied'].indexOf(b.state)).map(r=>{
  const t=s.shifts.find(x=>x.id===r.id),open=r.state==='open',offered=r.state==='offered';
  const choices=candidates(s,t,r);
@@ -64,7 +79,7 @@ function team(){
  const ok=!employeeNeedsReview(s,p);
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
- return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
+ return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+button('employee-pin','PIN',p.id,true)+'</div></article>';
  });
  return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
 }
@@ -83,7 +98,7 @@ function employeeNeedsReview(s,p){
  return h<r.minH||h>r.maxH||d<r.minD||d>r.maxD||work.some(t=>!r.lengths.includes(t.b-t.a)||s.classes.some(c=>c.p===p.id&&overlaps(c,t)));
 }
 function navTab(label){
- const count=label==='Coberturas'?data.state.requests.filter(r=>['open','offered'].includes(r.state)).length:label==='Equipo'?data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length:0;
+ const count=label==='Coberturas'?(data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+(data.leave_requests||[]).filter(r=>r.state==='pending').length):label==='Equipo'?data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length:0;
  const description=count?(label==='Coberturas'?count+' solicitudes de cobertura pendientes':count+' empleados por revisar'):'';
  const icon=count?'<span class="nav-notification" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="nav-count">'+(count>99?'99+':count)+'</span></span>':'';
  return '<button data-tab="'+label+'" aria-current="'+(tab===label)+'"'+(count?' aria-label="'+label+', '+description+'" title="'+description+'"':'')+'><span>'+label+'</span>'+icon+'</button>';
@@ -128,7 +143,7 @@ mobileMenu.addEventListener('close',()=>{
 mobileView.addEventListener('change',e=>{if(!e.matches&&mobileMenu.open)mobileMenu.close()});
 mobileMenu.addEventListener('click',e=>{
  const section=e.target.closest('[data-tab]');
- if(section){proposal=null;tab=section.dataset.tab;mobileMenu.close();render();window.scrollTo({top:0,behavior:'instant'});return}
+ if(section){proposal=null;tab=section.dataset.tab;mobileMenu.close();render();if(tab==='Coberturas')save('read');window.scrollTo({top:0,behavior:'instant'});return}
  if(e.target===mobileMenu){const r=mobileMenu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)mobileMenu.close()}
 });
 mobileMenu.addEventListener('keydown',e=>{
@@ -148,7 +163,7 @@ function render(){
  app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
  mobileMenu.querySelector('nav').innerHTML=Object.keys(screens).map(drawerTab).join('');
  menuButton.disabled=false;
- const alertCount=data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length;
+ const alertCount=data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+(data.leave_requests||[]).filter(r=>r.state==='pending').length+data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length;
  menuButton.querySelector('.mobile-menu-dot').hidden=alertCount===0;
  menuButton.setAttribute('aria-label','Abrir menú de secciones'+(alertCount?', '+alertCount+' avisos pendientes':''));
  app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=false;const summary=el.querySelector('summary');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-controls','staff-modal')});
@@ -193,6 +208,7 @@ function openShiftModal(pid,d,editId,startHint){
   let err='';const warns=[];
   if(dur<=0)err='La hora de salida debe ser posterior a la entrada.';
   else if(otherShifts.some(t=>overlaps(t,cand)))err='Choca con otro turno del día.';
+  else if((s.time_off||[]).some(x=>x.p===pid&&x.d===d))err='Tiene un permiso aprobado o pendiente de relevo para este día.';
   if(!err){
    if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de las reglas (${r.lengths.join(', ')} h).`);
    if(baseH+dur>r.maxH)warns.push(`Supera el máximo semanal (${baseH+dur}/${r.maxH} h · +${baseH+dur-r.maxH} h extra).`);
@@ -382,10 +398,12 @@ app.onclick=e=>{
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
  if(b.dataset.classSlot){const [d,h]=b.dataset.classSlot.split('|').map(Number);const f=document.querySelector('#block');if(f){f.d.value=String(d);f.a.value=String(h);f.b.value=String(Math.min(24,h+1));f.b.focus()}return}
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
- if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+ if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));
  if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
+ if(op==='leave-approve'||op==='leave-deny'){return decidePermission(id,op==='leave-approve'?'approve':'deny',b.dataset.date)}
+ if(op==='employee-pin'){openEmployeePin(id);return}
  if(op==='person-classes'){classPersonId=id;tab='Clases';render();return}
  if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
  if(op==='draft'){openPlanModal();return}
@@ -409,7 +427,35 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
+const pinModal=document.createElement('dialog');pinModal.id='employee-pin-modal';pinModal.setAttribute('aria-labelledby','employee-pin-title');document.body.append(pinModal);
+async function openEmployeePin(id){
+ const p=person(id);if(!p)return;pinModal.dataset.person=id;
+ pinModal.innerHTML='<div class="account-head"><h2 id="employee-pin-title" tabindex="-1">PIN · '+safe(p.name)+'</h2><button type="button" id="pin-close" class="soft">Cerrar</button></div><p id="pin-status" role="status" aria-live="polite">Cargando PIN…</p><form id="employee-pin-form" hidden><label>PIN de seis dígitos<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label><div class="actions"><button type="button" class="soft" id="pin-show" aria-pressed="false">Mostrar PIN</button><button type="button" class="soft" id="pin-generate">Generar otro PIN</button></div><label class="checkbox-line"><input name="active" type="checkbox"> Acceso de empleado habilitado</label><p class="muted">Comparte este código solo con la persona indicada. Guardar cierra sus sesiones anteriores.</p><button>Guardar PIN y acceso</button></form>';
+ const close=pinModal.querySelector('#pin-close'),form=pinModal.querySelector('form'),status=pinModal.querySelector('#pin-status');
+ let saving=false;close.onclick=()=>pinModal.close();pinModal.oncancel=e=>{if(saving)e.preventDefault()};
+ pinModal.showModal();pinModal.querySelector('h2').focus();status.className='pending';
+ try{const result=await action('pin_info',{person:id});if(!pinModal.open)return;form.pin.value=result.pin;form.active.checked=result.active;form.hidden=false;status.textContent='El empleado entra con su nombre y este código.'}
+ catch(e){status.textContent=e.message}finally{status.classList.remove('pending')}
+ form.querySelector('#pin-show').onclick=e=>{const show=form.pin.type==='password';form.pin.type=show?'text':'password';e.currentTarget.textContent=show?'Ocultar PIN':'Mostrar PIN';e.currentTarget.setAttribute('aria-pressed',String(show))};
+ form.querySelector('#pin-generate').onclick=()=>{const n=new Uint32Array(1);crypto.getRandomValues(n);form.pin.value=String(n[0]%1000000).padStart(6,'0');status.textContent='Nuevo código preparado. Pulsa Guardar para activarlo.'};
+ form.onsubmit=async e=>{
+ e.preventDefault();if(saving)return;saving=true;form.inert=true;close.disabled=true;status.textContent='Guardando acceso…';status.className='pending';
+ try{await action('pin_set',{person:id,pin:form.pin.value,active:form.active.checked});status.textContent='PIN y acceso guardados. Las sesiones anteriores se han cerrado.'}
+ catch(e){status.textContent=e.message}finally{saving=false;form.inert=false;close.disabled=false;status.classList.remove('pending');status.tabIndex=-1;status.focus()}
+ };
+}
+pinModal.addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return;
+ const controls=[...pinModal.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
+ if(!controls.length){e.preventDefault();pinModal.querySelector('h2').focus();return}
+ const first=controls[0],last=controls.at(-1),current=document.activeElement;
+ if(e.shiftKey&&(current===first||!controls.includes(current))){e.preventDefault();last.focus()}
+ else if(!e.shiftKey&&(current===last||!controls.includes(current))){e.preventDefault();first.focus()}
+});
+pinModal.addEventListener('close',()=>{pinModal.replaceChildren();[...app.querySelectorAll('[data-op=employee-pin]')].find(b=>b.dataset.id===pinModal.dataset.person)?.focus()});
+
 async function init(){
+ if(hasWorkerSession()){await showWorker(()=>showLogin(init));return}
  if(!hasSession()){showLogin(init);return}
  app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';
  try{data=await openRoom();document.body.classList.remove('signed-out');render()}
