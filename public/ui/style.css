@@ -1175,3 +1175,16 @@ nav button[data-tab]{display:flex;align-items:center;justify-content:center;gap:
 #mobile-menu .drawer-active-mark{font-size:.85rem;color:#c6f77a;margin-left:2px}
 #mobile-menu nav button:focus-visible{outline:3px solid #bd7114;outline-offset:2px}
 @media(forced-colors:active){#mobile-menu nav button[aria-current="true"]{outline:2px solid Highlight;border-left-color:Highlight}}
+.account-trigger{min-height:44px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.login-panel{width:min(100%,430px);margin:6vh auto!important;padding:28px!important}.login-panel h1{font-size:1.9rem;margin:15px 0 10px}.login-panel p{line-height:1.5}
+#login{display:grid;gap:15px}#login button{min-height:44px}#login-status:empty{display:none}
+body.signed-out #mobile-menu-toggle{display:none}body.signed-out #identity:empty{display:none}
+#account-modal{width:min(740px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;padding:0;border:1px solid #c6d3c7;border-radius:16px;color:#183e38}
+#account-modal .account-head{position:sticky;top:0;background:#fffef8;display:flex;justify-content:space-between;gap:15px;padding:18px 22px;z-index:1;max-width:none;margin:0}
+#account-title{font-size:1.3rem;overflow-wrap:anywhere;margin:0}#account-modal .account-head p{margin:4px 0 0}
+#account-status{margin:12px 22px;line-height:1.5}#account-status:empty{display:none}
+#account-content{padding:0 22px 22px}#account-modal section{margin-bottom:20px}
+#account-modal form{display:grid;gap:12px;margin-top:12px}#account-modal button,#account-modal input,#account-modal select{min-height:44px}
+#account-modal summary{padding:10px 0;min-height:44px}#account-modal details{margin:12px 0}
+.account-user{border-top:1px solid #dce3d8;padding:12px 0}.account-user strong{overflow-wrap:anywhere}.account-users p{font-size:.85rem;line-height:1.5}
+@media(max-width:600px){header #identity{display:block;min-width:0}.account-trigger{max-width:100px;padding:8px;font-size:.8rem}.login-panel{margin:2vh auto!important;padding:22px!important}#account-modal{width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top));margin:auto 0 0;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}#account-content{padding:0 16px 16px}#account-modal .account-head{padding:16px}}

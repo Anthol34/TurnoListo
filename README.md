@@ -16,3 +16,8 @@ En la vista personal, abre Clases y selecciona una captura de la cuadrícula. El
 
 ## Nómina base
 La semana inicial incluye 24 personas y 98 turnos distribuidos por sección (Cajeros, Barreros, Cocina, Apoyo, Heladores y Anfitriones), con jornadas de 100% (40 h), 75% (30 h) y 50% (20 h) que se pueden ajustar desde Equipo y Configuración.
+
+## Acceso por usuario y contraseña
+El navegador usa Supabase Auth con un identificador interno derivado del nombre de usuario. La interfaz no solicita correo ni envía confirmaciones. Las cuentas se crean desde el modal de cuenta por un administrador. Los encargados gestionan el mismo local y los administradores también crean usuarios, restablecen contraseñas y activan o desactivan accesos.
+Las credenciales de servicio permanecen en la Edge Function accounts. Los RPC anteriores quedan sin acceso directo desde el navegador y tl_access valida una cuenta activa en cada petición. La clave pública del cliente no concede acceso a los horarios. Las sesiones se renuevan con Supabase Auth. Tras cambiar su contraseña, el usuario vuelve a iniciar sesión.
+La contraseña inicial de Admin se entrega por chat, nunca se publica en el repositorio. Si el navegador conserva la sala anterior, Admin puede recuperarla desde el modal de cuenta para usarla como local compartido.

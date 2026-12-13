@@ -1,9 +1,10 @@
+import {showLogin,renderAccountButton} from './account.js';
 import {weeklyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
 import {roster,dayTimeline,classGrid,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,employeeForm,contractOrder,contractLabels} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
-import {openRoom,action,weekStart} from '../data/room.js';
+import {openRoom,action,weekStart,hasSession} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),modal=document.querySelector('#shift-modal');
 let proposal=null,rosterArea='',editOpen=false;
@@ -142,7 +143,7 @@ function render(){
 
  const w=weekMeta(weekStart());
  const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
- document.querySelector('#identity').textContent='Encargado';
+ renderAccountButton(init);
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
  mobileMenu.querySelector('nav').innerHTML=Object.keys(screens).map(drawerTab).join('');
@@ -408,5 +409,11 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
-async function init(){app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';try{data=await openRoom();render()}catch(e){app.textContent='No se pudo abrir la semana. '+e.message+' ';const b=document.createElement('button');b.textContent='Reintentar';b.onclick=init;app.append(b)}}
+async function init(){
+ if(!hasSession()){showLogin(init);return}
+ app.innerHTML='<p class="pending" role="status">Abriendo la semana…</p>';
+ try{data=await openRoom();document.body.classList.remove('signed-out');render()}
+ catch(e){if(!hasSession()){showLogin(init);return}app.replaceChildren();const message=document.createElement('p');message.textContent=e.message;const retry=document.createElement('button');retry.textContent='Reintentar';retry.onclick=init;app.append(message,retry)}
+}
+window.addEventListener('tl-signed-out',()=>{data=null;proposal=null;mobileMenu.close();menuButton.disabled=true;mobileMenu.querySelector('nav').replaceChildren();document.querySelectorAll('dialog[open]').forEach(d=>d.close());showLogin(init)});
 init();
