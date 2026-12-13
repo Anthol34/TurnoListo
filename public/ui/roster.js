@@ -215,10 +215,11 @@ export function staffingWorkers(s,section,day,a,b){
  const probe={d:day,a,b};
  const leaveOwners=new Set(s.requests.filter(r=>r.state==='accepted'&&s.shifts.some(t=>t.id===r.id&&overlaps(t,probe))).map(r=>r.owner));
  return s.people.filter(p=>!(s.time_off||[]).some(x=>x.p===p.id&&x.d===day)&&p.skills.includes(section)&&!leaveOwners.has(p.id)&&![...s.shifts,...s.classes].some(t=>t.p===p.id&&overlaps(t,probe))).map(p=>{
-  const rule=ruleOf(s,p.contract),warnings=[],total=hours(s,p.id)+b-a;
+  const rule=ruleOf(s,p.contract),warnings=[],cur=hours(s,p.id),total=cur+b-a;
+  if(s.shifts.some(t=>t.p===p.id&&t.d===day))warnings.push('Ya tiene turno hoy');
   if(total>rule.maxH)warnings.push('+'+(total-rule.maxH)+' h sobre el máximo');
   if(!rule.lengths.includes(b-a))warnings.push('Duración fuera de regla');
   if(new Set([...s.shifts.filter(t=>t.p===p.id),probe].map(t=>t.d)).size>rule.maxD)warnings.push('Supera días máximos');
-  return {p,warnings};
- }).sort((a,b)=>a.warnings.length-b.warnings.length||hours(s,a.p.id)-hours(s,b.p.id)||a.p.name.localeCompare(b.p.name));
+  return {p,warnings,secondary:p.skills[0]===section?0:1,belowMin:cur<rule.minH?0:1,ratio:cur/(rule.maxH||40),cur};
+ }).sort((a,b)=>a.warnings.length-b.warnings.length||a.secondary-b.secondary||a.belowMin-b.belowMin||a.ratio-b.ratio||a.cur-b.cur||a.p.name.localeCompare(b.p.name,'es'));
 }
