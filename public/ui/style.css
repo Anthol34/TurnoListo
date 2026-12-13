@@ -1076,27 +1076,3 @@ input[type="color"] {
 .staff-worker strong{font-size:.86rem}.staff-worker small{display:block;color:#627368;font-size:.76rem;margin-top:3px}
 .staff-worker button{flex-shrink:0;padding:7px 12px;font-size:.82rem}
 @media(max-width:600px){.staff-worker{gap:8px;flex-wrap:wrap}.staff-worker button{min-height:44px}.staff-select[open]{grid-column:auto}}
-
-.staff-card-button{text-align:left;font:inherit;color:#183e38;cursor:pointer;width:100%;align-self:stretch}
-.staff-card-button:hover{background:#faf5e9;filter:none}
-.staff-card-button:focus-visible{outline:3px solid #bd7114;outline-offset:3px}
-.staff-card-title{font-weight:700;font-size:.95rem}
-#staff-modal{width:min(700px,calc(100% - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid #c6d3c7;border-radius:16px;overflow-y:auto;overscroll-behavior:contain;color:#183e38}
-.staff-modal-head{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;gap:12px;padding:20px 22px 12px;background:#fffef8;border-bottom:1px solid #d8e1d4}
-.staff-modal-head>div{flex:1;min-width:0}
-#staff-modal h2{font-size:1.3rem;line-height:1.25;margin:0 0 8px}
-#staff-modal-description{font-size:.83rem;color:#506358;margin:0;line-height:1.5}
-#staff-modal-body{padding:0 22px 22px}
-#staff-modal-status{margin:12px 22px;font-size:.87rem}
-#staff-modal-status:empty{display:none}
-#staff-modal .staff-worker button,#staff-modal-close{min-height:44px;min-width:44px}
-#staff-modal .staff-worker small{line-height:1.5;color:#465e50}
-#staff-modal .staff-worker button:disabled{cursor:wait}
-body:has(dialog[open]){overflow:hidden}
-@media(max-width:600px){
- #staff-modal{width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top));margin:auto 0 0;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
- .staff-modal-head{padding:16px}.staff-modal-head button{padding:9px 12px}
- #staff-modal-body{padding:0 16px 16px}#staff-modal-status{margin:12px 16px}
- #staff-modal .staff-worker{align-items:stretch}#staff-modal .staff-worker>div{flex:1 1 170px}
- #staff-modal .staff-worker button{flex:1 1 100px}
-}

@@ -151,9 +151,10 @@ export function classGrid(blocks){
  const extraHtml=extra.length?`<div class="legend">${extra.map(b=>`<span class="pill warm">${days[b.d].slice(0,3)} ${clock(b.a)} - ${clock(b.b)} <button type="button" class="class-del" data-op="remove-class" data-id="${b.i}" aria-label="Quitar">×</button></span>`).join('')}</div>`:'';
  return `<div class="scrollgrid classgrid" tabindex="0" role="region" aria-label="Horario universitario semanal"><table><thead><tr><th></th>${shortDays.map(d=>`<th>${d}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${extraHtml}`;
 }
-export function staffingMetrics(s,day){
+export function staffing(s,day){
  const active=sections(s).filter(z=>z.days.includes(day));
- return active.map(z=>{
+ if(!active.length)return '<p class="muted">Sin dotación configurada para este día.</p>';
+ const metrics=active.map(z=>{
   const shifts=s.shifts.filter(t=>t.sec===z.name&&t.d===day&&t.a<z.b&&t.b>z.a);
   const cuts=[...new Set([z.a,z.b,...shifts.flatMap(t=>[Math.max(t.a,z.a),Math.min(t.b,z.b)])])].sort((a,b)=>a-b);
   const gaps=[];let missing=0,minimum=Infinity,covered=0;
@@ -167,10 +168,6 @@ export function staffingMetrics(s,day){
   const required=z.min*(z.b-z.a);
   return {z,gaps,missing,minimum:Number.isFinite(minimum)?minimum:0,covered,required};
  });
-}
-export function staffing(s,day){
- const metrics=staffingMetrics(s,day),active=metrics;
- if(!metrics.length)return '<p class="muted">Sin dotación configurada para este día.</p>';
  const total=metrics.reduce((n,m)=>n+m.required,0),covered=metrics.reduce((n,m)=>n+m.covered,0);
  const missing=metrics.reduce((n,m)=>n+m.missing,0),complete=metrics.filter(m=>!m.gaps.length).length;
  const number=n=>new Intl.NumberFormat('es',{maximumFractionDigits:1}).format(n);
@@ -181,7 +178,11 @@ export function staffing(s,day){
   const {z,gaps}=m,ok=!gaps.length;
   const head='<div class="staff-card-head"><h3>'+esc(z.name)+'</h3><span class="staff-status">'+(ok?'✓ Cubierta':'⚠ Falta personal')+'</span></div><div class="staff-count"><strong>'+m.minimum+'</strong><span>/ '+z.min+' personas mínimas</span></div><p class="staff-window">'+clock(z.a)+'–'+clock(z.b)+' · Menor presencia en esta franja</p>';
   if(ok)return '<article class="staff-card staff-complete" style="--sec:'+esc(sectionColor(s,z.name))+'">'+head+'<p class="staff-ok">Cobertura completa</p></article>';
-  return '<button type="button" class="staff-card staff-short staff-card-button" data-open-staff="'+esc(z.name)+'" aria-haspopup="dialog" style="--sec:'+esc(sectionColor(s,z.name))+'">'+head.replace('<h3>','<span class="staff-card-title">').replace('</h3>','</span>')+'<span class="staff-open-label">'+number(m.missing)+' h por cubrir · Ver disponibles →</span></button>';
+  const choices=gaps.map(g=>{
+   const workers=staffingWorkers(s,z.name,day,g.a,g.b);
+   return '<section class="staff-gap"><h4>'+clock(g.a)+'–'+clock(g.b)+' · Faltan '+g.lack+'</h4>'+ (workers.length?workers.map(({p,warnings})=>'<div class="staff-worker"><div><strong>'+esc(p.name)+'</strong><small>'+hours(s,p.id)+' h esta semana'+(warnings.length?' · ⚠ '+esc(warnings.join(' · ')):' · Dentro de las reglas')+'</small></div><button type="button" class="'+(warnings.length?'warn-btn':'')+'" data-staff-person="'+esc(p.id)+'" data-staff-section="'+esc(z.name)+'" data-staff-day="'+day+'" data-staff-a="'+g.a+'" data-staff-b="'+g.b+'">'+(warnings.length?'Asignar con alerta':'Asignar')+'</button></div>').join(''):'<p class="muted">Nadie puede cubrir toda esta franja con la sección y disponibilidad actuales.</p>')+'</section>';
+  }).join('');
+  return '<details class="staff-card staff-short staff-select" data-staff-area="'+esc(z.name)+'" style="--sec:'+esc(sectionColor(s,z.name))+'"><summary>'+head+'<span class="staff-open-label">'+number(m.missing)+' h por cubrir · Ver disponibles ⌄</span></summary><div class="staff-options"><p class="muted">Personal capacitado y libre durante toda la franja. Asignación directa del encargado.</p>'+choices+'</div></details>';
  }).join('');
  return summary+'<div class="staff-sections">'+cards+'</div>';
 }
@@ -197,14 +198,4 @@ export function staffingWorkers(s,section,day,a,b){
   if(new Set([...s.shifts.filter(t=>t.p===p.id),probe].map(t=>t.d)).size>rule.maxD)warnings.push('Supera días máximos');
   return {p,warnings};
  }).sort((a,b)=>a.warnings.length-b.warnings.length||hours(s,a.p.id)-hours(s,b.p.id)||a.p.name.localeCompare(b.p.name));
-}
-
-export function staffingOptions(s,section,day){
- const area=staffingMetrics(s,day).find(m=>m.z.name===section);
- if(!area||!area.gaps.length)return '<p class="staff-ok">✓ La dotación de esta sección ya está cubierta.</p>';
- const gaps=area.gaps;
- return gaps.map(g=>{
-   const workers=staffingWorkers(s,section,day,g.a,g.b);
-   return '<section class="staff-gap"><h4>'+clock(g.a)+'–'+clock(g.b)+' · Faltan '+g.lack+'</h4>'+ (workers.length?workers.map(({p,warnings})=>'<div class="staff-worker"><div><strong>'+esc(p.name)+'</strong><small>'+hours(s,p.id)+' h esta semana'+(warnings.length?' · ⚠ '+esc(warnings.join(' · ')):' · Dentro de las reglas')+'</small></div><button type="button" class="'+(warnings.length?'warn-btn':'')+'" aria-label="Asignar a '+esc(p.name)+' de '+clock(g.a)+' a '+clock(g.b)+(warnings.length?' con alerta de jornada':'')+'" data-staff-person="'+esc(p.id)+'" data-staff-section="'+esc(section)+'" data-staff-day="'+day+'" data-staff-a="'+g.a+'" data-staff-b="'+g.b+'">'+(warnings.length?'Asignar con alerta':'Asignar')+'</button></div>').join(''):'<p class="muted">Nadie puede cubrir toda esta franja con la sección y disponibilidad actuales.</p>')+'</section>';
-  }).join('');
 }
