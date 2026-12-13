@@ -84,13 +84,13 @@ function classes(){
  `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),8)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),10)}</select></label><button>Añadir clase</button></div></form></div>`+imagePanel(name(classPersonId))+`<details class="panel class-import"><summary><svg class="import-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M11 13v4"/></svg><span>Importar desde CSV</span><span class="import-chevron" aria-hidden="true">⌄</span></summary><div class="class-import-content"><form id="csv"><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form></div></details>`;
 }
 function render(){
- const expanded=[...app.querySelectorAll('[data-staff-area][open]')].map(el=>el.dataset.staffArea);
+
  const w=weekMeta(weekStart());
  const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
- app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=expanded.includes(el.dataset.staffArea)});
+ app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=false;const summary=el.querySelector('summary');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-controls','staff-modal')});
 }
 async function save(op,args={}){
  if(busy)return;busy=true;
@@ -98,8 +98,8 @@ async function save(op,args={}){
  const label=({read:'Actualizando la semana…',plan:'Asignando turnos…',offer:'Enviando propuesta…',classes:'Guardando horario…',copy_week:'Copiando semana anterior…'})[op]||'Guardando cambios…';
  clearTimeout(timer);notice.textContent=label;notice.classList.add('pending');app.setAttribute('aria-busy','true');app.inert=true;
  if(trigger){trigger.textContent=label;trigger.disabled=true}
- try{data=await action(op,args);proposal=null;render();flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):op==='copy_week'?'Turnos copiados de la semana anterior':'Cambio guardado')}
- catch(e){flash(e.message);if(op==='plan'){proposal=null;render()}}
+ try{data=await action(op,args);proposal=null;render();flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):op==='copy_week'?'Turnos copiados de la semana anterior':'Cambio guardado');return true}
+ catch(e){flash(e.message);if(op==='plan'){proposal=null;render()}return false}
  finally{busy=false;app.inert=false;app.removeAttribute('aria-busy');notice.classList.remove('pending');if(trigger?.isConnected){trigger.textContent=old;trigger.disabled=false}}
 }
 function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h,clock(h)]);return out}
@@ -169,12 +169,71 @@ function openShiftModal(pid,d,editId,startHint){
 if(modal&&!('closedBy' in HTMLDialogElement.prototype)){
  modal.addEventListener('click',e=>{if(e.target!==modal)return;const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()});
 }
+const staffModal=document.createElement('dialog');
+staffModal.id='staff-modal';
+staffModal.setAttribute('aria-labelledby','staff-modal-title');
+staffModal.setAttribute('aria-describedby','staff-modal-description');
+staffModal.innerHTML='<div class="staff-modal-head"><div><h2 id="staff-modal-title" tabindex="-1"></h2><p id="staff-modal-description">Personal capacitado y libre durante toda la franja. Revisa las alertas de jornada antes de asignar.</p></div><button type="button" id="staff-modal-close" class="soft" aria-label="Cerrar trabajadores disponibles">Cerrar</button></div><p id="staff-modal-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="staff-modal-body"></div>';
+document.body.append(staffModal);
+const staffBody=staffModal.querySelector('#staff-modal-body'),staffStatus=staffModal.querySelector('#staff-modal-status');
+let staffSection='',staffDay=0,staffSaving=false;
+function refreshStaffBody(){
+ const card=[...app.querySelectorAll('[data-staff-area]')].find(el=>el.dataset.staffArea===staffSection);
+ staffBody.innerHTML=card?.querySelector('.staff-options')?.innerHTML||'<p class="staff-ok">✓ La dotación de esta sección ya está cubierta.</p>';
+ staffBody.querySelectorAll('[data-staff-person]').forEach(btn=>{
+  btn.setAttribute('aria-label','Asignar a '+person(btn.dataset.staffPerson)?.name+' de '+clock(Number(btn.dataset.staffA))+' a '+clock(Number(btn.dataset.staffB))+(btn.classList.contains('warn-btn')?' con alerta de jornada':''));
+ });
+}
+function openStaffModal(section,d){
+ staffSection=section;staffDay=d;staffStatus.textContent='';
+ staffModal.querySelector('#staff-modal-title').textContent=section+' · '+days[d];
+ refreshStaffBody();
+ staffModal.showModal();staffModal.querySelector('h2').focus();
+}
+staffModal.querySelector('#staff-modal-close').onclick=()=>staffModal.close();
+staffModal.addEventListener('close',()=>{
+ const opener=[...app.querySelectorAll('[data-staff-area]')].find(el=>el.dataset.staffArea===staffSection)?.querySelector('summary');
+ (opener||app.querySelector('#day')||app.querySelector('[data-tab="Coberturas"]'))?.focus();
+});
+staffModal.addEventListener('cancel',e=>{if(staffSaving)e.preventDefault()});
+staffModal.addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return;
+ const controls=[...staffModal.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
+ if(!controls.length){e.preventDefault();staffModal.querySelector('h2').focus();return}
+ const first=controls[0],last=controls.at(-1),active=document.activeElement;
+ if(e.shiftKey&&(active===first||!controls.includes(active))){e.preventDefault();last.focus()}
+ else if(!e.shiftKey&&(active===last||!controls.includes(active))){e.preventDefault();first.focus()}
+});
+
+staffBody.onclick=async e=>{
+ const btn=e.target.closest('[data-staff-person]');if(!btn||staffSaving)return;
+ const person=btn.dataset.staffPerson,a=Number(btn.dataset.staffA),b=Number(btn.dataset.staffB);
+ if(!staffingWorkers(data.state,staffSection,staffDay,a,b).some(w=>w.p.id===person)){
+ staffStatus.textContent='La disponibilidad cambió. Actualiza la semana.';return;
+ }
+ staffSaving=true;staffBody.inert=true;staffBody.setAttribute('aria-busy','true');
+ staffModal.querySelector('#staff-modal-close').disabled=true;
+ btn.disabled=true;btn.textContent='Asignando…';staffStatus.textContent='Guardando la asignación…';staffStatus.classList.add('pending');
+ try{
+ const ok=await save('assign',{person,section:staffSection,d:staffDay,a,b});
+ if(ok){refreshStaffBody();staffStatus.textContent='Turno asignado. Disponibilidad actualizada.'}
+ else{btn.disabled=false;btn.textContent='Reintentar asignación';staffStatus.textContent=notice.textContent}
+ }finally{
+ staffSaving=false;staffBody.inert=false;staffBody.removeAttribute('aria-busy');staffStatus.classList.remove('pending');staffModal.querySelector('#staff-modal-close').disabled=false;
+ staffStatus.tabIndex=-1;staffStatus.focus();
+ }
+};
+
+
 async function switchWeek(targetIso){
  try{data=await openRoom(targetIso);proposal=null;render();flash('Semana del '+weekMeta(targetIso).label)}
  catch(e){flash(e.message)}
 }
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
-app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+app.onclick=e=>{
+ const summary=e.target.closest('[data-staff-area] > summary');
+ if(summary){e.preventDefault();openStaffModal(summary.parentElement.dataset.staffArea,day);return}
+ const b=e.target.closest('button');if(!b)return;
  if(b.dataset.staffPerson){
  const person=b.dataset.staffPerson,section=b.dataset.staffSection,d=Number(b.dataset.staffDay),a=Number(b.dataset.staffA),end=Number(b.dataset.staffB);
  const available=staffingWorkers(data.state,section,d,a,end).some(x=>x.p.id===person);
