@@ -1,4 +1,4 @@
-import {candidates,sectionSlots} from './week.js';
+import {candidates,sectionSlots,explainRejection,hours,ruleOf} from './week.js';
 
 // All intervals considered here remain below the configured simultaneous staffing minimum.
 export function shortages(state,section,day){
@@ -24,7 +24,9 @@ function orderSections(state,sections){
 }
 function gapCandidates(draft,area,day,gap,lengths){
  const minLen=lengths.at(-1)||4;
- const classEnds=draft.classes.concat(draft.shifts).filter(t=>t.d===day&&t.b>gap.a&&t.b<gap.b).map(t=>t.b);
+ const buf=Number(draft.classBuffer||0);
+ const classEnds=draft.classes.filter(c=>c.d===day&&c.b+buf>gap.a&&c.b+buf<gap.b).map(c=>c.b+buf)
+  .concat(draft.shifts.filter(t=>t.d===day&&t.b>gap.a&&t.b<gap.b).map(t=>t.b));
  const halfSteps=[];
  for(let h=gap.a;h<gap.b;h+=0.5)halfSteps.push(h);
  const rawStarts=new Set([gap.a,...classEnds,...halfSteps]);
@@ -50,8 +52,9 @@ function gapCandidates(draft,area,day,gap,lengths){
   x.a-y.a
  );
 }
-function fillDay(draft,sections,day,plan,opts){
+function fillDay(draft,sections,day,plan,opts,stats){
  const lengths=[...new Set(Object.values(draft.rules).flatMap(rule=>rule.lengths))].sort((a,b)=>b-a);
+ const buf=Number(draft.classBuffer||0);
  for(const area of orderSections(draft,sections).filter(s=>s.days.includes(day))){
  while(draft.shifts.length<150){
  let next;
@@ -59,12 +62,41 @@ function fillDay(draft,sections,day,plan,opts){
   for(const pick of gapCandidates(draft,area,day,gap,lengths)){
    const t={id:'draft-'+plan.length,d:day,sec:area.name,a:pick.a,b:pick.b};
    const person=candidates(draft,t,null,opts)[0];
-   if(person){next={...t,p:person.id};break}
+   if(person){
+    if(buf>0&&stats){
+     const skippedByBuffer=draft.people.some(q=>q.id!==person.id&&explainRejection(draft,q,t,{...opts,classBuffer:buf})==='buffer');
+     if(skippedByBuffer)stats.bufferProtected++;
+    }
+    const r=ruleOf(draft,person.contract),afterH=hours(draft,person.id)+(t.b-t.a);
+    const reason=person.skills[0]===area.name
+     ?`Especialista · ${afterH}/${r.maxH} h`
+     :`Polivalente (${person.skills[0]} → ${area.name}) · ${afterH}/${r.maxH} h`;
+    if(stats){if(person.skills[0]===area.name)stats.specialists++;else stats.backups++}
+    next={...t,p:person.id,reason};
+    break;
+   }
   }
   if(next)break;
  }
  if(!next)break;draft.shifts.push(next);plan.push(next);
  }}
+}
+function summarizeUncovered(draft,area,day,gap,lengths){
+ const dur=lengths.find(l=>gap.a+l<=gap.b)||lengths.at(-1)||4;
+ const probe={id:'probe',d:day,sec:area.name,a:gap.a,b:Math.min(24,gap.a+dur)};
+ const counts={same_day:0,class:0,buffer:0,time_off:0,maxH:0,maxD:0,shift:0,length:0};
+ const skilled=draft.people.filter(p=>p.skills.includes(area.name));
+ for(const p of skilled){
+  const why=explainRejection(draft,p,probe,{onePerDay:true});
+  if(why&&why in counts)counts[why]++;
+ }
+ const labels=[];
+ if(counts.same_day)labels.push(`${counts.same_day} ya con turno ese día`);
+ if(counts.class+counts.buffer)labels.push(`${counts.class+counts.buffer} con clase`);
+ if(counts.time_off)labels.push(`${counts.time_off} con permiso`);
+ if(counts.maxH+counts.maxD)labels.push(`${counts.maxH+counts.maxD} al límite de horas/días`);
+ if(counts.length)labels.push(`${counts.length} sin duración compatible`);
+ return labels.join(' · ')||(skilled.length?'Sin combinación válida de horario':'Sin personal capacitado en esta sección');
 }
 export function dailyPlan(state,sections,day){
  const draft={...state,shifts:[...state.shifts]},plan=[];
@@ -72,10 +104,23 @@ export function dailyPlan(state,sections,day){
  fillDay(draft,sections,day,plan,{onePerDay:true,primaryOnly:false});
  return plan;
 }
-export function weeklyPlan(state,sections){
+export function explainWeeklyPlan(state,sections){
  const draft={...state,shifts:[...state.shifts]},plan=[];
+ const stats={specialists:0,backups:0,bufferProtected:0,classBuffer:Number(state.classBuffer||0)};
  // Pass 1 reserves primary specialists across the full week before using cross-trained backups.
- for(let d=0;d<7;d++)fillDay(draft,sections,d,plan,{onePerDay:true,primaryOnly:true});
- for(let d=0;d<7;d++)fillDay(draft,sections,d,plan,{onePerDay:true,primaryOnly:false});
- return plan;
+ for(let d=0;d<7;d++)fillDay(draft,sections,d,plan,{onePerDay:true,primaryOnly:true},stats);
+ for(let d=0;d<7;d++)fillDay(draft,sections,d,plan,{onePerDay:true,primaryOnly:false},stats);
+ const lengths=[...new Set(Object.values(draft.rules).flatMap(rule=>rule.lengths))].sort((a,b)=>b-a);
+ const uncovered=[];
+ for(let d=0;d<7;d++){
+  for(const area of orderSections(draft,sections).filter(s=>s.days.includes(d))){
+   for(const gap of shortages(draft,area,d)){
+    uncovered.push({d,sec:area.name,a:gap.a,b:gap.b,summary:summarizeUncovered(draft,area,d,gap,lengths)});
+   }
+  }
+ }
+ return {plan,uncovered,stats};
+}
+export function weeklyPlan(state,sections){
+ return explainWeeklyPlan(state,sections).plan;
 }

@@ -2,10 +2,10 @@ import {openEmployeeProfile} from './employee-profile.js';
 import {shareWeeklySchedule} from './schedule-share.js';
 import {hasWorkerSession,showWorker} from './worker.js';
 import {showLogin,renderAccountButton,openUserManagement} from './account.js';
-import {weeklyPlan} from '../domain/planner.js';
+import {explainWeeklyPlan} from '../domain/planner.js';
 import {roster,dayTimeline,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,slotRow,contractOrder,contractLabels} from './manage.js';
-import {days,clock,hour,hours,candidates,overlaps} from '../domain/week.js';
+import {days,clock,hour,hours,candidates,overlaps,classOverlaps,blocksTimeOff} from '../domain/week.js';
 import {openRoom,action,weekStart,hasSession,currentAccount} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),modal=document.querySelector('#shift-modal');
@@ -28,7 +28,8 @@ function permissionCards(){
  const states={pending:'Por revisar',covering:'Buscando relevo',approved:'Aprobado',denied:'Denegado',cancelled:'Retirado'};
  return '<h2>Permisos por día</h2><section class="grid">'+[...requests].sort((a,b)=>(a.state==='pending'?0:1)-(b.state==='pending'?0:1)||a.day.localeCompare(b.day)).map(r=>{
  const date=new Date(r.day+'T12:00:00Z').toLocaleDateString('es',{weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
- return '<article class="card"><div class="line"><h3>'+safe(name(r.person))+'</h3>'+badge(states[r.state],r.state==='pending'||r.state==='covering')+'</div><p><strong>'+safe(date)+'</strong></p>'+(r.reason?'<p>'+safe(r.reason)+'</p>':'')+(r.state==='pending'?'<p class="muted">Si tiene turnos, el permiso se confirma cuando se cubran todos.</p><div class="actions"><button type="button" data-op="leave-approve" data-id="'+r.id+'" data-date="'+r.day+'">Aprobar y buscar relevo</button><button type="button" class="soft" data-op="leave-deny" data-id="'+r.id+'" data-date="'+r.day+'">Denegar</button></div>':r.state==='covering'?'<p class="muted">Esperando la aceptación de los relevos.</p>':'')+'</article>';
+ const span=r.a!=null?`${clock(Number(r.a))}–${clock(Number(r.b))}`:'Todo el día';
+ return '<article class="card"><div class="line"><h3>'+safe(name(r.person))+'</h3>'+badge(states[r.state],r.state==='pending'||r.state==='covering')+'</div><p><strong>'+safe(date)+'</strong> · '+safe(span)+'</p>'+(r.reason?'<p>'+safe(r.reason)+'</p>':'')+(r.state==='pending'?'<p class="muted">Si tiene turnos'+(r.a!=null?' en esa franja':'')+', el permiso se confirma cuando se cubran.</p><div class="actions"><button type="button" data-op="leave-approve" data-id="'+r.id+'" data-date="'+r.day+'">Aprobar y buscar relevo</button><button type="button" class="soft" data-op="leave-deny" data-id="'+r.id+'" data-date="'+r.day+'">Denegar</button></div>':r.state==='covering'?'<p class="muted">Esperando la aceptación de los relevos.</p>':'')+'</article>';
  }).join('')+'</section>';
 }
 async function decidePermission(id,decision,date){
@@ -83,7 +84,11 @@ function team(){
  });
  return title('Equipo','Datos, clases y acceso de cada persona.',s.people.length+' personas')+'<div class="actions team-toolbar">'+button('open-profile','Añadir empleado','',false)+'</div><section class="grid people-grid">'+rows.join('')+'</section>';
 }
-function rules(){return '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>'}
+function rules(){
+ const buf=Number(data.state.classBuffer||0);
+ return `<form id="class-buffer-form" class="panel"><h2>Margen entre clases y turnos</h2><p>Evita que el relleno automático asigne turnos pegados al inicio o salida de clases universitarias.</p><div class="filters"><label>Margen de traslado<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label></div><button>Guardar margen</button></form>`+
+ '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>';
+}
 function payroll(){
  const w=weekMeta(weekStart());
  return '<div class="payroll-toolbar"><div role="tablist" class="view-tabs" aria-label="Vista de Nómina"><button type="button" role="tab" id="payroll-week-tab" data-payroll-view="week" aria-controls="payroll-panel" aria-selected="'+(payrollView==='week')+'" tabindex="'+(payrollView==='week'?0:-1)+'">Semana</button><button type="button" role="tab" id="payroll-day-tab" data-payroll-view="day" aria-controls="payroll-panel" aria-selected="'+(payrollView==='day')+'" tabindex="'+(payrollView==='day'?0:-1)+'">Día</button></div></div><div id="payroll-panel" role="tabpanel" aria-labelledby="payroll-'+payrollView+'-tab">'+(payrollView==='week'?roster(data.state,rosterArea,true,w.startIso):daily())+'</div>';
@@ -211,7 +216,7 @@ function openShiftModal(pid,d,editId,startHint){
   let err='';const warns=[];
   if(dur<=0)err='La hora de salida debe ser posterior a la entrada.';
   else if(otherShifts.some(t=>overlaps(t,cand)))err='Choca con otro turno del día.';
-  else if((s.time_off||[]).some(x=>x.p===pid&&x.d===d))err='Tiene un permiso aprobado o pendiente de relevo para este día.';
+  else if(blocksTimeOff(s,pid,cand))err='Tiene un permiso aprobado o en cobertura para esa franja.';
   if(!err){
    if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de las reglas (${r.lengths.join(', ')} h).`);
    if(baseH+dur>r.maxH)warns.push(`Supera el máximo semanal (${baseH+dur}/${r.maxH} h · +${baseH+dur-r.maxH} h extra).`);
@@ -219,6 +224,8 @@ function openShiftModal(pid,d,editId,startHint){
    if(usedDays>r.maxD)warns.push(`Supera el máximo de días (${usedDays}/${r.maxD}).`);
    const classHits=dayClasses.filter(c=>overlaps(c,cand)).map(c=>`${clock(c.a)}–${clock(c.b)}`);
    if(classHits.length)warns.push(`Se solapa con clase (${classHits.join(', ')}).`);
+   const buf=Number(s.classBuffer||0);
+   if(!classHits.length&&buf>0&&dayClasses.some(c=>classOverlaps(c,cand,buf)))warns.push(`Queda a menos de ${buf*60} min de una clase.`);
   }
   if(err){
    status.textContent=err;status.className='danger';
@@ -321,8 +328,19 @@ function groupedProposal(){
   const turns=indexed.filter(t=>t.d===d);
   if(!turns.length)return '';
   const areas=[...new Set(turns.map(t=>t.sec))].sort((a,b)=>a.localeCompare(b,'es'));
-  return '<details class="plan-day" data-plan-day="'+d+'"><summary><span class="plan-day-name">'+label+' '+dates[d].getUTCDate()+'</span><span class="plan-day-count" data-day-count="'+d+'"></span><span class="plan-day-chevron" aria-hidden="true">⌄</span></summary><div class="plan-day-content"><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div></section>').join('')+'</div></details>';
+  return '<details class="plan-day" data-plan-day="'+d+'"><summary><span class="plan-day-name">'+label+' '+dates[d].getUTCDate()+'</span><span class="plan-day-count" data-day-count="'+d+'"></span><span class="plan-day-chevron" aria-hidden="true">⌄</span></summary><div class="plan-day-content"><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+(t.reason?'<br><small class="muted">'+safe(t.reason)+'</small>':'')+'</span></label>').join('')+'</div></section>').join('')+'</div></details>';
  }).join('');
+}
+function planExplainHtml(report){
+ const {stats,uncovered}=report;
+ const chips=[
+  `<span class="pill">${stats.specialists} en sección principal</span>`,
+  stats.backups?`<span class="pill warm">${stats.backups} polivalentes de apoyo</span>`:'',
+  stats.classBuffer?`<span class="pill">Margen clase: ${stats.classBuffer*60} min${stats.bufferProtected?` (${stats.bufferProtected} protegidos)`:''}</span>`:'',
+  uncovered.length?`<span class="pill warm">${uncovered.length} huecos sin cubrir</span>`:'<span class="pill">Sin huecos pendientes</span>'
+ ].filter(Boolean).join('');
+ const gaps=uncovered.length?`<details class="plan-explain"><summary>Por qué quedaron ${uncovered.length} huecos sin cubrir</summary><ul>${uncovered.map(u=>`<li><strong>${days[u.d].slice(0,3)} · ${safe(u.sec)}</strong> (${clock(u.a)}–${clock(u.b)}): ${safe(u.summary)}</li>`).join('')}</ul></details>`:'';
+ return `<div class="plan-summary">${chips}</div>${gaps}`;
 }
 function openPlanModal(){
  const run=++planRun;
@@ -332,10 +350,12 @@ function openPlanModal(){
  requestAnimationFrame(()=>setTimeout(()=>{
   if(!planModal.open||run!==planRun)return;
   try{
-   planSnapshot=structuredClone(data.state);proposal=weeklyPlan(planSnapshot,sections(planSnapshot));
+   planSnapshot=structuredClone(data.state);
+   const report=explainWeeklyPlan(planSnapshot,sections(planSnapshot));
+   proposal=report.plan;
    planStatus.textContent=proposal.length?proposal.length+' turnos propuestos.':'No hay turnos adicionales que encajen en los huecos de esta semana con las reglas actuales.';
-   if(!proposal.length)return;
-   planBody.innerHTML='<form id="plan"><div class="plan-days">'+groupedProposal()+'</div><div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
+   if(!proposal.length){planBody.innerHTML=planExplainHtml(report);return}
+   planBody.innerHTML=planExplainHtml(report)+'<form id="plan"><div class="plan-days">'+groupedProposal()+'</div><div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
    planBody.querySelector('#plan-discard').onclick=()=>planModal.close();
    const form=planBody.querySelector('form'),submit=form.querySelector('[type=submit]');
    function count(){
@@ -354,7 +374,7 @@ function openPlanModal(){
    };count();
    form.onsubmit=async e=>{
     e.preventDefault();if(planSaving)return;
-    const chosen=[...form.querySelectorAll('[name=pick]:checked')].map(el=>proposal[Number(el.value)]);if(!chosen.length)return;
+    const chosen=[...form.querySelectorAll('[name=pick]:checked')].map(el=>{const t=proposal[Number(el.value)];return {p:t.p,sec:t.sec,d:t.d,a:t.a,b:t.b}});if(!chosen.length)return;
     planSaving=true;planBody.inert=true;planBody.setAttribute('aria-busy','true');planClose.disabled=true;
     submit.textContent='Asignando…';planStatus.textContent='Guardando '+chosen.length+' turnos…';planStatus.classList.add('pending');
     try{
@@ -453,6 +473,7 @@ app.onsubmit=async e=>{
   return save('section',{name:fields.name,relay:fields.relay==='1',slots,a:Math.min(...slots.map(x=>x.a)),b:Math.max(...slots.map(x=>x.b)),min:Math.max(...slots.map(x=>x.min)),days:form.getAll('days').map(Number),color:fields.color});
  }
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
+ if(f.id==='class-buffer-form')return save('settings',{classBuffer:Number(fields.classBuffer)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}
 };

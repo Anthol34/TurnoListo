@@ -803,6 +803,36 @@ input[type="color"] {
   min-inline-size: 36px;
 }
 
+.plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.plan-explain {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #ebd8ad;
+  background: #fff8e7;
+  border-radius: 9px;
+  font-size: .83rem;
+}
+
+.plan-explain ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.plan-row small {
+  display: block;
+  font-size: .74rem;
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
 .pending::before {
   content: "";
   display: inline-block;

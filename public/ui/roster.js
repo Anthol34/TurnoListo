@@ -1,4 +1,4 @@
-import {days,clock,hours,overlaps,sectionSlots} from '../domain/week.js';
+import {days,clock,hours,overlaps,sectionSlots,blocksTimeOff} from '../domain/week.js';
 const defaults=[{"name":"Cajeros","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Barreros","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Cocina","min":2,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Apoyo","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Heladores","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]},{"name":"Anfitriones","min":1,"a":12,"b":16,"days":[0,1,2,3,4,5,6]}];
 export const palette=['#0f766e','#b45309','#be123c','#1d4ed8','#7e22ce','#15803d','#0369a1','#c2410c','#0e7490','#a21caf'];
 const months=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -222,7 +222,7 @@ export function staffing(s,day){
 export function staffingWorkers(s,section,day,a,b){
  const probe={d:day,a,b};
  const leaveOwners=new Set(s.requests.filter(r=>r.state==='accepted'&&s.shifts.some(t=>t.id===r.id&&overlaps(t,probe))).map(r=>r.owner));
- return s.people.filter(p=>!(s.time_off||[]).some(x=>x.p===p.id&&x.d===day)&&p.skills.includes(section)&&!leaveOwners.has(p.id)&&![...s.shifts,...s.classes].some(t=>t.p===p.id&&overlaps(t,probe))).map(p=>{
+ return s.people.filter(p=>!blocksTimeOff(s,p.id,probe)&&p.skills.includes(section)&&!leaveOwners.has(p.id)&&![...s.shifts,...s.classes].some(t=>t.p===p.id&&overlaps(t,probe))).map(p=>{
   const rule=ruleOf(s,p.contract),warnings=[],cur=hours(s,p.id),total=cur+b-a;
   if(s.shifts.some(t=>t.p===p.id&&t.d===day))warnings.push('Ya tiene turno hoy');
   if(total>rule.maxH)warnings.push('+'+(total-rule.maxH)+' h sobre el máximo');
