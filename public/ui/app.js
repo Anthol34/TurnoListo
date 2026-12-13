@@ -79,7 +79,7 @@ function team(){
  const ok=!employeeNeedsReview(s,p);
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
- return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+button('employee-pin','PIN',p.id,true)+'</div></article>';
+ return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+button('employee-pin','PIN',p.id,true)+button('copy-employee-access','Copiar acceso',p.id,true)+'</div></article>';
  });
  return title('Equipo','Jornada, sección y horas asignadas de cada persona.',s.people.length+' personas')+'<details id="team-edit" class="panel" '+(editOpen?'open':'')+'><summary>Añadir o editar empleado</summary>'+employeeForm(s,employeeId)+'</details><section class="grid people-grid">'+rows.join('')+'</section>';
 }
@@ -403,6 +403,7 @@ app.onclick=e=>{
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));
  if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
  if(op==='leave-approve'||op==='leave-deny'){return decidePermission(id,op==='leave-approve'?'approve':'deny',b.dataset.date)}
+ if(op==='copy-employee-access'){copyEmployeeAccess(id,b);return}
  if(op==='employee-pin'){openEmployeePin(id);return}
  if(op==='person-classes'){classPersonId=id;tab='Clases';render();return}
  if(op==='edit-person'){employeeId=id;editOpen=true;render();const field=document.querySelector('#employee [name=name]');field.focus();field.scrollIntoView({block:'center'});return}
@@ -427,6 +428,37 @@ app.onsubmit=async e=>{e.preventDefault();const f=e.target,fields=Object.fromEnt
  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}};
+async function copyEmployeeAccess(id,trigger){
+ const p=person(id);if(!p||trigger.disabled)return;
+ const label=trigger.textContent;trigger.disabled=true;trigger.textContent='Preparando…';trigger.setAttribute('aria-busy','true');
+ try{
+  const credential=await action('pin_info',{person:id});
+  if(!credential.active){flash('El acceso de '+p.name+' está desactivado. Habilítalo desde PIN.');return}
+  const text='Tu acceso a TurnoListo\nNombre: '+p.name+'\nPIN: '+credential.pin+'\nEntra en: '+location.origin+'/\nElige Empleado, selecciona tu nombre e introduce el PIN.';
+  try{await navigator.clipboard.writeText(text);flash('Acceso de '+p.name+' copiado.')}
+  catch{showAccessCopy(text,id)}
+ }catch(e){flash(e.message)}
+ finally{trigger.disabled=false;trigger.textContent=label;trigger.removeAttribute('aria-busy')}
+}
+function showAccessCopy(text,personId){
+ const dialog=document.createElement('dialog');dialog.id='copy-access-modal';dialog.setAttribute('aria-labelledby','copy-access-title');
+ dialog.innerHTML='<h2 id="copy-access-title">Compartir acceso</h2><p>El navegador no permitió la copia automática. Puedes copiar el texto de abajo.</p><label>Datos de acceso<textarea rows="7" readonly></textarea></label><p role="status" aria-live="polite"></p><div class="actions"><button type="button" class="copy-access">Copiar texto</button><button type="button" class="soft copy-close">Cerrar</button></div>';
+ const area=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]');area.value=text;
+ dialog.querySelector('.copy-access').onclick=async()=>{
+  area.focus();area.select();
+  try{await navigator.clipboard.writeText(text);status.textContent='Datos copiados.'}
+  catch{status.textContent='Mantén pulsado el texto y elige Copiar, o usa Ctrl+C en PC.'}
+ };
+ dialog.querySelector('.copy-close').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{dialog.remove();[...app.querySelectorAll('[data-op=copy-employee-access]')].find(b=>b.dataset.id===personId)?.focus()},{once:true});
+ document.body.append(dialog);dialog.showModal();area.focus();area.select();
+ dialog.addEventListener('keydown',e=>{
+  if(e.key!=='Tab')return;
+  const controls=[area,...dialog.querySelectorAll('button')],first=controls[0],last=controls.at(-1);
+  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+ });
+}
+
 const pinModal=document.createElement('dialog');pinModal.id='employee-pin-modal';pinModal.setAttribute('aria-labelledby','employee-pin-title');document.body.append(pinModal);
 async function openEmployeePin(id){
  const p=person(id);if(!p)return;pinModal.dataset.person=id;

@@ -1205,3 +1205,8 @@ body.worker-view #mobile-menu-toggle{display:none}
 #employee-pin-modal button,#employee-pin-modal input{min-height:44px}
 #employee-pin-form .checkbox-line{display:flex;align-items:center;gap:8px}#employee-pin-form [type=checkbox]{width:20px;height:20px}
 @media(max-width:600px){#employee-pin-modal{width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top));margin:auto 0 0;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}.worker-request .line{gap:8px}.worker-view .week-nav{width:100%;flex-wrap:wrap}.worker-view .week-nav span{font-size:.8rem}}
+#copy-access-modal{width:min(480px,calc(100% - 32px));max-height:calc(100dvh - 40px);overflow:auto;border:1px solid #c6d3c7;border-radius:16px;padding:20px;color:#183e38}
+#copy-access-modal h2{font-size:1.2rem;margin:0 0 12px}#copy-access-modal p{font-size:.87rem;line-height:1.5}
+#copy-access-modal textarea{width:100%;max-width:100%;font:inherit;padding:10px;resize:vertical;border:1px solid #aebbad;border-radius:8px}
+#copy-access-modal button{min-height:44px}
+@media(max-width:600px){#copy-access-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}}
