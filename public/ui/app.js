@@ -190,6 +190,15 @@ staffModal.addEventListener('close',()=>{
  (opener||app.querySelector('#day')||app.querySelector('[data-tab="Coberturas"]'))?.focus();
 });
 staffModal.addEventListener('cancel',e=>{if(staffSaving)e.preventDefault()});
+staffModal.addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return;
+ const controls=[...staffModal.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
+ if(!controls.length){e.preventDefault();staffModal.querySelector('h2').focus();return}
+ const first=controls[0],last=controls.at(-1),active=document.activeElement;
+ if(e.shiftKey&&(active===first||!controls.includes(active))){e.preventDefault();last.focus()}
+ else if(!e.shiftKey&&(active===last||!controls.includes(active))){e.preventDefault();first.focus()}
+});
+
 staffBody.onclick=async e=>{
  const btn=e.target.closest('[data-staff-person]');if(!btn||staffSaving)return;
  const person=btn.dataset.staffPerson,a=Number(btn.dataset.staffA),b=Number(btn.dataset.staffB);
