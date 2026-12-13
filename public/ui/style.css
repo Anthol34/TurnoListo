@@ -1147,3 +1147,22 @@ nav button[data-tab]{display:flex;align-items:center;justify-content:center;gap:
 .nav-notification svg{width:17px;height:17px;margin-right:10px}
 .nav-count{position:absolute;top:-3px;right:-2px;display:flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 3px;border-radius:12px;background:#b42318;color:#fff;font-size:10px;font-weight:700;line-height:1}
 @media(max-width:600px){nav button[data-tab]{gap:3px}.nav-notification{width:25px}.nav-notification svg{width:15px;height:15px}.nav-count{font-size:9px;min-width:16px;height:16px}}
+
+#mobile-menu-toggle,.mobile-section-bar{display:none}
+#mobile-menu{position:fixed;inset:0 auto 0 0;margin:0;width:min(320px,88vw);max-width:88vw;height:100dvh;max-height:100dvh;border:0;border-radius:0 20px 20px 0;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);background:#fffef8;color:#183e38;overflow:auto;overscroll-behavior:contain}
+#mobile-menu::backdrop{background:rgb(8 30 25 / .5)}
+.mobile-menu-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 0 16px}
+.mobile-menu-head h2{margin:0;font-size:1.2rem}
+#mobile-menu nav{display:flex;flex-direction:column;gap:8px;margin:0;padding-bottom:24px}
+#mobile-menu nav button[data-tab]{width:100%;min-height:48px;justify-content:space-between;font-size:1rem;text-align:left;padding:12px 16px}
+#mobile-menu-close{min-width:44px;min-height:44px}
+@media(max-width:600px){
+ #mobile-menu-toggle{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:10px;flex-shrink:0}
+ .mobile-menu-dot:not([hidden]){position:absolute;right:5px;top:5px;width:9px;height:9px;border-radius:50%;background:#b42318;border:2px solid #fffef8}
+ header{gap:9px}header .brand{margin-right:auto}header #identity{display:none}
+ .desktop-nav{display:none}
+ .mobile-section-bar{display:flex;flex-direction:column;gap:9px;margin-bottom:12px}
+ .mobile-section-bar>strong{font-size:1.1rem}
+ .mobile-section-bar .week-nav{width:100%;gap:8px;margin:0;justify-content:space-between}
+ .mobile-menu-open{overflow:hidden}
+}

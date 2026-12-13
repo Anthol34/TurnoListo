@@ -88,13 +88,55 @@ function navTab(label){
  return '<button data-tab="'+label+'" aria-current="'+(tab===label)+'"'+(count?' aria-label="'+label+', '+description+'" title="'+description+'"':'')+'><span>'+label+'</span>'+icon+'</button>';
 }
 
+const mobileMenu=document.createElement('dialog');
+mobileMenu.id='mobile-menu';
+mobileMenu.setAttribute('aria-labelledby','mobile-menu-title');
+mobileMenu.setAttribute('closedby','any');
+mobileMenu.innerHTML='<div class="mobile-menu-head"><h2 id="mobile-menu-title">Secciones</h2><button type="button" class="soft" id="mobile-menu-close" aria-label="Cerrar menú de secciones">✕</button></div><nav aria-label="Secciones del sistema"></nav>';
+document.body.append(mobileMenu);
+const menuButton=document.createElement('button');
+menuButton.type='button';menuButton.id='mobile-menu-toggle';menuButton.className='soft';
+menuButton.setAttribute('aria-label','Abrir menú de secciones');menuButton.setAttribute('aria-expanded','false');menuButton.setAttribute('aria-controls','mobile-menu');menuButton.setAttribute('aria-haspopup','dialog');menuButton.disabled=true;
+menuButton.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="mobile-menu-dot" hidden aria-hidden="true"></span>';
+document.querySelector('header').prepend(menuButton);
+const mobileView=matchMedia('(max-width:600px)');
+menuButton.onclick=()=>{
+ if(!mobileView.matches)return;
+ mobileMenu.showModal();menuButton.setAttribute('aria-expanded','true');
+ document.documentElement.classList.add('mobile-menu-open');
+ mobileMenu.querySelector('[aria-current="true"]')?.focus();
+};
+mobileMenu.querySelector('#mobile-menu-close').onclick=()=>mobileMenu.close();
+mobileMenu.addEventListener('close',()=>{
+ menuButton.setAttribute('aria-expanded','false');document.documentElement.classList.remove('mobile-menu-open');
+ if(mobileView.matches)menuButton.focus();
+});
+mobileView.addEventListener('change',e=>{if(!e.matches&&mobileMenu.open)mobileMenu.close()});
+mobileMenu.addEventListener('click',e=>{
+ const section=e.target.closest('[data-tab]');
+ if(section){proposal=null;tab=section.dataset.tab;mobileMenu.close();render();window.scrollTo({top:0,behavior:'instant'});return}
+ if(e.target===mobileMenu){const r=mobileMenu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)mobileMenu.close()}
+});
+mobileMenu.addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return;
+ const controls=[...mobileMenu.querySelectorAll('button:not(:disabled)')].filter(el=>el.getClientRects().length);
+ const first=controls[0],last=controls.at(-1);
+ if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+ else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+});
+
 function render(){
 
  const w=weekMeta(weekStart());
  const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
- app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
+ app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
+ mobileMenu.querySelector('nav').innerHTML=Object.keys(screens).map(navTab).join('');
+ menuButton.disabled=false;
+ const alertCount=data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length;
+ menuButton.querySelector('.mobile-menu-dot').hidden=alertCount===0;
+ menuButton.setAttribute('aria-label','Abrir menú de secciones'+(alertCount?', '+alertCount+' avisos pendientes':''));
  app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=false;const summary=el.querySelector('summary');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-controls','staff-modal')});
 }
 async function save(op,args={}){
