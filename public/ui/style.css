@@ -1123,3 +1123,21 @@ input[type="color"] {
 #plan-modal .plan-row:has(input:not(:checked)){background:#f0f2eb;color:#506358}
 #plan-modal input[type=checkbox]:focus-visible{outline:3px solid #bd7114;outline-offset:3px}
 @media(max-width:600px){#plan-modal .plan-day{padding:8px 10px 12px}.plan-day-tools{gap:0}.plan-day-tools>span{padding-left:31px}.plan-section h4{margin-top:10px}}
+
+#plan-modal .plan-days{display:grid;grid-template-columns:1fr;gap:10px;align-items:start;margin:12px 0}
+#plan-modal .plan-day{display:block;margin:0;padding:0;min-width:0;overflow:hidden}
+.plan-day>summary{display:flex;align-items:center;gap:8px;min-height:58px;padding:12px;cursor:pointer;list-style:none;background:#eef4ea}
+.plan-day>summary::-webkit-details-marker{display:none}
+.plan-day-name{font-size:.94rem;font-weight:700}
+.plan-day-count{margin-left:auto;color:#40594b;font-size:.76rem;font-weight:500;white-space:nowrap}
+.plan-day-chevron{font-size:1.05rem;color:#40594b;flex-shrink:0}
+.plan-day[open] .plan-day-chevron{transform:rotate(180deg)}
+.plan-day-content{padding:8px 12px 12px}
+.plan-day>summary:focus-visible{outline:3px solid #bd7114;outline-offset:-3px}
+#plan-modal .plan-day .plan-grid{grid-template-columns:1fr}
+@media(min-width:900px){
+ #plan-modal{width:min(1280px,calc(100vw - 48px));max-width:calc(100vw - 48px);max-height:82dvh}
+ #plan-modal .plan-days{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:601px) and (max-width:899px){#plan-modal .plan-days{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#plan-modal .plan-day{padding:0}.plan-day>summary{min-height:60px;padding:12px}.plan-day-count{font-size:.73rem}.plan-day-content{padding:8px 12px 12px}}

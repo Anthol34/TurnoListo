@@ -235,7 +235,7 @@ function groupedProposal(){
   const turns=indexed.filter(t=>t.d===d);
   if(!turns.length)return '';
   const areas=[...new Set(turns.map(t=>t.sec))].sort((a,b)=>a.localeCompare(b,'es'));
-  return '<fieldset class="plan-day" data-plan-day="'+d+'"><legend>'+label+' '+dates[d].getUTCDate()+'</legend><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label><span data-day-count="'+d+'"></span></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div></section>').join('')+'</fieldset>';
+  return '<details class="plan-day" data-plan-day="'+d+'"><summary><span class="plan-day-name">'+label+' '+dates[d].getUTCDate()+'</span><span class="plan-day-count" data-day-count="'+d+'"></span><span class="plan-day-chevron" aria-hidden="true">⌄</span></summary><div class="plan-day-content"><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+'</span></label>').join('')+'</div></section>').join('')+'</div></details>';
  }).join('');
 }
 function openPlanModal(){
@@ -249,7 +249,7 @@ function openPlanModal(){
    planSnapshot=structuredClone(data.state);proposal=weeklyPlan(planSnapshot,sections(planSnapshot));
    planStatus.textContent=proposal.length?proposal.length+' turnos propuestos.':'No hay turnos adicionales que encajen en los huecos de esta semana con las reglas actuales.';
    if(!proposal.length)return;
-   planBody.innerHTML='<form id="plan">'+groupedProposal()+'<div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
+   planBody.innerHTML='<form id="plan"><div class="plan-days">'+groupedProposal()+'</div><div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
    planBody.querySelector('#plan-discard').onclick=()=>planModal.close();
    const form=planBody.querySelector('form'),submit=form.querySelector('[type=submit]');
    function count(){
@@ -259,7 +259,7 @@ function openPlanModal(){
      const choices=[...group.querySelectorAll('[name=pick]')],selected=choices.filter(el=>el.checked).length;
      const bulk=group.querySelector('[data-select-day]');
      bulk.checked=selected===choices.length;bulk.indeterminate=selected>0&&selected<choices.length;
-     group.querySelector('[data-day-count]').textContent=selected+' / '+choices.length+' turnos';
+     group.querySelector('[data-day-count]').textContent=selected+' / '+choices.length+' seleccionados';
     });
    }
    form.onchange=e=>{
@@ -288,7 +288,7 @@ planModal.addEventListener('cancel',e=>{if(planSaving)e.preventDefault()});
 planModal.addEventListener('close',()=>{planRun++;proposal=null;app.querySelector('[data-op=draft]')?.focus()});
 planModal.addEventListener('keydown',e=>{
  if(e.key!=='Tab')return;
- const controls=[...planModal.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
+ const controls=[...planModal.querySelectorAll('button:not(:disabled),input:not(:disabled),summary')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
  if(!controls.length){e.preventDefault();planModal.querySelector('h2').focus();return}
  const first=controls[0],last=controls.at(-1),active=document.activeElement;
  if(e.shiftKey&&(active===first||!controls.includes(active))){e.preventDefault();last.focus()}
