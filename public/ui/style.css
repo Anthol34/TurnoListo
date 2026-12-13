@@ -1166,3 +1166,12 @@ nav button[data-tab]{display:flex;align-items:center;justify-content:center;gap:
  .mobile-section-bar .week-nav{width:100%;gap:8px;margin:0;justify-content:space-between}
  .mobile-menu-open{overflow:hidden}
 }
+
+#mobile-menu .drawer-label{display:flex;align-items:center;gap:12px;min-width:0}
+#mobile-menu .drawer-icon{width:22px;height:22px;flex-shrink:0}
+#mobile-menu nav button[data-tab]{border-left:4px solid transparent;border-radius:10px}
+#mobile-menu nav button[aria-current="true"]{background:#124942;color:#fff;border-left-color:#c6f77a;font-weight:700;box-shadow:0 3px 8px rgb(18 73 66 / .15)}
+#mobile-menu nav button[aria-current="true"] .drawer-icon{color:#c6f77a}
+#mobile-menu .drawer-active-mark{font-size:.85rem;color:#c6f77a;margin-left:2px}
+#mobile-menu nav button:focus-visible{outline:3px solid #bd7114;outline-offset:2px}
+@media(forced-colors:active){#mobile-menu nav button[aria-current="true"]{outline:2px solid Highlight;border-left-color:Highlight}}

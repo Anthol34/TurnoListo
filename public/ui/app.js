@@ -88,6 +88,19 @@ function navTab(label){
  return '<button data-tab="'+label+'" aria-current="'+(tab===label)+'"'+(count?' aria-label="'+label+', '+description+'" title="'+description+'"':'')+'><span>'+label+'</span>'+icon+'</button>';
 }
 
+function drawerTab(label){
+ const paths={
+  'Nómina':'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M9 10v11M15 10v11M7 2v4M17 2v4"/>',
+  'Por día':'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  'Coberturas':'<path d="M4 7h15l-4-4M20 17H5l4 4M19 7l-4 4M5 17l4-4"/>',
+  'Equipo':'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M17 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3"/>',
+  'Clases':'<path d="m2 9 10-5 10 5-10 5-10-5ZM6 11v6c4 3 8 3 12 0v-6M22 9v7"/>',
+  'Configuración':'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/>'
+ };
+ const icon='<svg class="drawer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[label]+'</svg>';
+ return navTab(label).replace('<span>'+label+'</span>','<span class="drawer-label">'+icon+'<span>'+label+'</span>'+(tab===label?'<span class="drawer-active-mark" aria-hidden="true">✓</span>':'')+'</span>');
+}
+
 const mobileMenu=document.createElement('dialog');
 mobileMenu.id='mobile-menu';
 mobileMenu.setAttribute('aria-labelledby','mobile-menu-title');
@@ -132,7 +145,7 @@ function render(){
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
- mobileMenu.querySelector('nav').innerHTML=Object.keys(screens).map(navTab).join('');
+ mobileMenu.querySelector('nav').innerHTML=Object.keys(screens).map(drawerTab).join('');
  menuButton.disabled=false;
  const alertCount=data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length;
  menuButton.querySelector('.mobile-menu-dot').hidden=alertCount===0;
