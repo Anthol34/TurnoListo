@@ -176,7 +176,26 @@ export function staffing(s,day){
  const summary='<div class="staff-kpis">'+kpi(percent+' %','Cobertura del día','Sobre la dotación configurada')+kpi(complete+' / '+active.length,'Secciones cubiertas','Durante toda su franja')+kpi(number(missing)+' h','Horas por cubrir','Suma de horas por persona',missing?'needs-staff':'')+'</div>';
  const cards=metrics.map(m=>{
   const {z,gaps}=m,ok=!gaps.length;
-  return '<article class="staff-card '+(ok?'staff-complete':'staff-short')+'" style="--sec:'+esc(sectionColor(s,z.name))+'"><div class="staff-card-head"><h3>'+esc(z.name)+'</h3><span class="staff-status">'+(ok?'✓ Cubierta':'⚠ Falta personal')+'</span></div><div class="staff-count"><strong>'+m.minimum+'</strong><span>/ '+z.min+' personas mínimas</span></div><p class="staff-window">'+clock(z.a)+'–'+clock(z.b)+' · Menor presencia en esta franja</p>'+(ok?'<p class="staff-ok">Cobertura completa</p>':'<details class="staff-gaps"><summary>'+number(m.missing)+' h por cubrir · Ver franjas</summary><ul>'+gaps.map(g=>'<li><span>'+clock(g.a)+'–'+clock(g.b)+'</span><strong>Faltan '+g.lack+'</strong></li>').join('')+'</ul></details>')+'</article>';
+  const head='<div class="staff-card-head"><h3>'+esc(z.name)+'</h3><span class="staff-status">'+(ok?'✓ Cubierta':'⚠ Falta personal')+'</span></div><div class="staff-count"><strong>'+m.minimum+'</strong><span>/ '+z.min+' personas mínimas</span></div><p class="staff-window">'+clock(z.a)+'–'+clock(z.b)+' · Menor presencia en esta franja</p>';
+  if(ok)return '<article class="staff-card staff-complete" style="--sec:'+esc(sectionColor(s,z.name))+'">'+head+'<p class="staff-ok">Cobertura completa</p></article>';
+  const choices=gaps.map(g=>{
+   const workers=staffingWorkers(s,z.name,day,g.a,g.b);
+   return '<section class="staff-gap"><h4>'+clock(g.a)+'–'+clock(g.b)+' · Faltan '+g.lack+'</h4>'+ (workers.length?workers.map(({p,warnings})=>'<div class="staff-worker"><div><strong>'+esc(p.name)+'</strong><small>'+hours(s,p.id)+' h esta semana'+(warnings.length?' · ⚠ '+esc(warnings.join(' · ')):' · Dentro de las reglas')+'</small></div><button type="button" class="'+(warnings.length?'warn-btn':'')+'" data-staff-person="'+esc(p.id)+'" data-staff-section="'+esc(z.name)+'" data-staff-day="'+day+'" data-staff-a="'+g.a+'" data-staff-b="'+g.b+'">'+(warnings.length?'Asignar con alerta':'Asignar')+'</button></div>').join(''):'<p class="muted">Nadie puede cubrir toda esta franja con la sección y disponibilidad actuales.</p>')+'</section>';
+  }).join('');
+  return '<details class="staff-card staff-short staff-select" data-staff-area="'+esc(z.name)+'" style="--sec:'+esc(sectionColor(s,z.name))+'"><summary>'+head+'<span class="staff-open-label">'+number(m.missing)+' h por cubrir · Ver disponibles ⌄</span></summary><div class="staff-options"><p class="muted">Personal capacitado y libre durante toda la franja. Asignación directa del encargado.</p>'+choices+'</div></details>';
  }).join('');
  return summary+'<div class="staff-sections">'+cards+'</div>';
+}
+
+// Keep manual assignments available with the same contract warnings as the shift editor.
+export function staffingWorkers(s,section,day,a,b){
+ const probe={d:day,a,b};
+ const leaveOwners=new Set(s.requests.filter(r=>r.state==='accepted'&&s.shifts.some(t=>t.id===r.id&&overlaps(t,probe))).map(r=>r.owner));
+ return s.people.filter(p=>p.skills.includes(section)&&!leaveOwners.has(p.id)&&![...s.shifts,...s.classes].some(t=>t.p===p.id&&overlaps(t,probe))).map(p=>{
+  const rule=ruleOf(s,p.contract),warnings=[],total=hours(s,p.id)+b-a;
+  if(total>rule.maxH)warnings.push('+'+(total-rule.maxH)+' h sobre el máximo');
+  if(!rule.lengths.includes(b-a))warnings.push('Duración fuera de regla');
+  if(new Set([...s.shifts.filter(t=>t.p===p.id),probe].map(t=>t.d)).size>rule.maxD)warnings.push('Supera días máximos');
+  return {p,warnings};
+ }).sort((a,b)=>a.warnings.length-b.warnings.length||hours(s,a.p.id)-hours(s,b.p.id)||a.p.name.localeCompare(b.p.name));
 }

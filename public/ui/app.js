@@ -1,6 +1,6 @@
 import {weeklyPlan} from '../domain/planner.js';
 import {imagePanel,handleImage} from './class-image.js';
-import {roster,dayTimeline,classGrid,exportPng,staffing,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
+import {roster,dayTimeline,classGrid,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,employeeForm,contractOrder,contractLabels} from './manage.js';
 import {days,clock,hour,hours,candidates,overlaps,parseClasses} from '../domain/week.js';
 import {openRoom,action,weekStart} from '../data/room.js';
@@ -84,11 +84,13 @@ function classes(){
  `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),8)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),10)}</select></label><button>Añadir clase</button></div></form></div>`+imagePanel(name(classPersonId))+`<details class="panel class-import"><summary><svg class="import-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M11 13v4"/></svg><span>Importar desde CSV</span><span class="import-chevron" aria-hidden="true">⌄</span></summary><div class="class-import-content"><form id="csv"><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form></div></details>`;
 }
 function render(){
+ const expanded=[...app.querySelectorAll('[data-staff-area][open]')].map(el=>el.dataset.staffArea);
  const w=weekMeta(weekStart());
  const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
  app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
+ app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=expanded.includes(el.dataset.staffArea)});
 }
 async function save(op,args={}){
  if(busy)return;busy=true;
@@ -173,6 +175,12 @@ async function switchWeek(targetIso){
 }
 app.addEventListener('toggle',e=>{if(e.target.id==='team-edit')editOpen=e.target.open},true);
 app.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.staffPerson){
+ const person=b.dataset.staffPerson,section=b.dataset.staffSection,d=Number(b.dataset.staffDay),a=Number(b.dataset.staffA),end=Number(b.dataset.staffB);
+ const available=staffingWorkers(data.state,section,d,a,end).some(x=>x.p.id===person);
+ if(!available){flash('La disponibilidad cambió. Actualiza la semana.');return}
+ return save('assign',{person,section,d,a,b:end});
+ }
  if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
  if(b.id==='show-image'||b.id==='remove-image'){handleImage(b.id==='show-image'?'read':'remove',null,classPersonId).catch(e=>flash(e.message));return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
