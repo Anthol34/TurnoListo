@@ -60,7 +60,7 @@ function team(){
  const rows=s.people.map(p=>{
  const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
  const hasConflict=work.some(t=>s.classes.some(c=>c.p===p.id&&overlaps(c,t)));
- const ok=!hasConflict&&h>=r.minH&&h<=r.maxH&&d>=r.minD&&d<=r.maxD&&work.every(t=>r.lengths.includes(t.b-t.a));
+ const ok=!employeeNeedsReview(s,p);
  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
  return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('edit-person','Editar',p.id,true)+button('person-classes','Clases',p.id,true)+'</div></article>';
@@ -77,13 +77,24 @@ function classes(){
  `<div class="panel"><label>Empleado<select id="class-person">${opts(s.people.map(p=>[p.id,`${p.name} (${s.classes.filter(c=>c.p===p.id).length})`]),classPersonId)}</select></label></div>`+
  `<div class="panel"><h2>Horario universitario de ${safe(name(classPersonId))}</h2>${classGrid(blocks)}<form id="block"><div class="filters"><label>Día<select name="d">${opts(days.map((x,i)=>[i,x]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),8)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),10)}</select></label><button>Añadir clase</button></div></form></div>`+imagePanel(name(classPersonId))+`<details class="panel class-import"><summary><svg class="import-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M11 13v4"/></svg><span>Importar desde CSV</span><span class="import-chevron" aria-hidden="true">⌄</span></summary><div class="class-import-content"><form id="csv"><p>Reemplaza las franjas de ${safe(name(classPersonId))}. <a href="/horario-ejemplo.csv" download>Descargar ejemplo</a></p><label>Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required></label><div class="actions"><button>Importar clases</button></div></form></div></details>`;
 }
+function employeeNeedsReview(s,p){
+ const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
+ return h<r.minH||h>r.maxH||d<r.minD||d>r.maxD||work.some(t=>!r.lengths.includes(t.b-t.a)||s.classes.some(c=>c.p===p.id&&overlaps(c,t)));
+}
+function navTab(label){
+ const count=label==='Coberturas'?data.state.requests.filter(r=>['open','offered'].includes(r.state)).length:label==='Equipo'?data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length:0;
+ const description=count?(label==='Coberturas'?count+' solicitudes de cobertura pendientes':count+' empleados por revisar'):'';
+ const icon=count?'<span class="nav-notification" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="nav-count">'+(count>99?'99+':count)+'</span></span>':'';
+ return '<button data-tab="'+label+'" aria-current="'+(tab===label)+'"'+(count?' aria-label="'+label+', '+description+'" title="'+description+'"':'')+'><span>'+label+'</span>'+icon+'</button>';
+}
+
 function render(){
 
  const w=weekMeta(weekStart());
  const screens={Nómina:()=>roster(data.state,rosterArea,true,w.startIso),'Por día':daily,Coberturas:coverage,Equipo:team,Clases:classes,Configuración:()=>title('Configuración','Ajusta la dotación por sección y las jornadas del equipo.','Ajustes')+sectionForm(data.state,sectionId)+rules()};
  document.querySelector('#identity').textContent='Encargado';
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
- app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(k=>`<button data-tab="${k}" aria-current="${tab===k}">${k}</button>`).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
+ app.innerHTML='<nav aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
  app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=false;const summary=el.querySelector('summary');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-controls','staff-modal')});
 }
 async function save(op,args={}){

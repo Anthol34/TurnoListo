@@ -1141,3 +1141,9 @@ input[type="color"] {
 }
 @media(min-width:601px) and (max-width:899px){#plan-modal .plan-days{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){#plan-modal .plan-day{padding:0}.plan-day>summary{min-height:60px;padding:12px}.plan-day-count{font-size:.73rem}.plan-day-content{padding:8px 12px 12px}}
+
+nav button[data-tab]{display:flex;align-items:center;justify-content:center;gap:6px}
+.nav-notification{position:relative;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:29px;height:23px}
+.nav-notification svg{width:17px;height:17px;margin-right:10px}
+.nav-count{position:absolute;top:-3px;right:-2px;display:flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 3px;border-radius:12px;background:#b42318;color:#fff;font-size:10px;font-weight:700;line-height:1}
+@media(max-width:600px){nav button[data-tab]{gap:3px}.nav-notification{width:25px}.nav-notification svg{width:15px;height:15px}.nav-count{font-size:9px;min-width:16px;height:16px}}
