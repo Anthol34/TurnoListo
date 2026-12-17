@@ -1,20 +1,36 @@
 import {sections,esc,sectionColor,palette} from './roster.js';
-import {days,clock,sectionSlots} from '../domain/week.js';
+import {days,clock,sectionSlots,sectionTemplates} from '../domain/week.js';
+
 function halfHourOpts(from,to,sel){
  const out=[];
  for(let h=from;h<=to;h+=0.5)out.push(`<option value="${h}" ${Number(sel)===h?'selected':''}>${clock(h)}</option>`);
  return out.join('');
 }
-export function slotRow(slot={a:12,b:16,min:1},canDelete=false){
- return `<div class="slot-row"><label>Desde<select name="slot_a">${halfHourOpts(6,23.5,slot.a)}</select></label><label>Hasta<select name="slot_b">${halfHourOpts(6.5,24,slot.b)}</select></label><label>Mínimo<input type="number" name="slot_min" value="${slot.min}" min="1" max="50" required></label><button type="button" class="soft slot-del" data-op="del-section-slot" aria-label="Quitar tramo" ${canDelete?'':'disabled'}>×</button></div>`;
+
+export function slotRow(slot={a:12,b:16,min:1},canDelete=false,group='weekday'){
+ return `<div class="slot-row" data-slot-item="${group}"><label>Desde<select name="slot_a">${halfHourOpts(6,23.5,slot.a)}</select></label><label>Hasta<select name="slot_b">${halfHourOpts(6.5,24,slot.b)}</select></label><label>Mínimo<input type="number" name="slot_min" value="${slot.min}" min="1" max="50" required></label><button type="button" class="soft slot-del" data-op="del-section-slot" aria-label="Quitar tramo" ${canDelete?'':'disabled'}>×</button></div>`;
 }
+
+export function templateRow(tp={name:'Apertura',a:7,b:15}){
+ return `<div class="slot-row template-row"><label>Nombre<input name="tpl_name" maxlength="28" value="${esc(tp.name||'')}" placeholder="Ej. Apertura" required></label><label>Entrada<select name="tpl_a">${halfHourOpts(6,23.5,tp.a)}</select></label><label>Salida<select name="tpl_b">${halfHourOpts(6.5,24,tp.b)}</select></label><button type="button" class="soft slot-del" data-op="del-section-template" aria-label="Quitar plantilla">×</button></div>`;
+}
+
 export function sectionForm(s,selected=''){
- const all=sections(s),z=all.find(t=>t.name===selected)||{name:'',a:12,b:16,min:1,days:[0,1,2,3,4,5,6],relay:false};
- const slots=sectionSlots(z);
+ const all=sections(s),z=all.find(t=>t.name===selected)||{name:'',a:12,b:16,min:1,days:[0,1,2,3,4,5,6],relay:false,weekendSlots:[],templates:[]};
+ const weekdaySlots=sectionSlots(z,0);
+ const hasWeekend=Array.isArray(z.weekendSlots)&&z.weekendSlots.length>0;
+ const weekendSlots=hasWeekend?sectionSlots(z,5):weekdaySlots;
+ const templates=sectionTemplates(z);
  const curColor=selected?sectionColor(s,selected):palette[all.length%palette.length];
  const swatches=palette.map(c=>`<button type="button" class="swatch sec-badge" data-swatch="${c}" style="--sec:${c}" aria-label="Elegir color ${c}" aria-pressed="${c===curColor}"></button>`).join('');
- return '<div class="panel"><h2>Dotación por sección</h2><label>Configurar<select id="section-picker"><option value="">Crear sección</option>'+all.map(t=>'<option '+(t.name===selected?'selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select></label><form id="section"><div class="filters"><label>Nombre<input name="name" maxlength="32" value="'+esc(z.name)+'" '+(selected?'readonly':'')+' required></label><label>Operación<select name="relay"><option value="0">Equipo simultáneo (ej. Caja)</option><option value="1" '+(z.relay?'selected':'')+'>Relevo continuo (ej. Cocina)</option></select></label><label>Color<input type="color" name="color" value="'+esc(curColor)+'"></label></div><div class="swatches" role="group" aria-label="Colores sugeridos">'+swatches+'</div><fieldset class="slot-list"><legend>Tramos horarios y personas mínimas</legend>'+slots.map(sl=>slotRow(sl,slots.length>1)).join('')+'<div class="actions"><button type="button" class="soft" data-op="add-section-slot">+ Añadir tramo horario</button></div></fieldset><fieldset><legend>Días de cobertura</legend>'+days.map((d,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(z.days.includes(i)?'checked':'')+'>'+d+'</label>').join('')+'</fieldset><button>Guardar sección</button></form></div>';
+ return '<div class="panel"><h2>Dotación y plantillas por sección</h2><label>Configurar<select id="section-picker"><option value="">Crear sección</option>'+all.map(t=>'<option '+(t.name===selected?'selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select></label><form id="section"><div class="filters"><label>Nombre<input name="name" maxlength="32" value="'+esc(z.name)+'" '+(selected?'readonly':'')+' required></label><label>Operación<select name="relay"><option value="0">Equipo simultáneo (ej. Caja)</option><option value="1" '+(z.relay?'selected':'')+'>Relevo continuo (ej. Cocina)</option></select></label><label>Color<input type="color" name="color" value="'+esc(curColor)+'"></label></div><div class="swatches" role="group" aria-label="Colores sugeridos">'+swatches+'</div>'+
+ '<label class="checkbox-inline"><input type="checkbox" name="split_weekend" id="split-weekend-toggle" '+(hasWeekend?'checked':'')+'> Diferenciar dotación de fin de semana (Viernes a Domingo)</label>'+
+ '<fieldset class="slot-list" data-slot-group="weekday"><legend id="weekday-slots-legend">'+(hasWeekend?'Tramos entre semana (Lunes a Jueves)':'Tramos horarios y personas mínimas')+'</legend>'+weekdaySlots.map(sl=>slotRow(sl,weekdaySlots.length>1,'weekday')).join('')+'<div class="actions"><button type="button" class="soft" data-op="add-section-slot" data-group="weekday">+ Añadir tramo</button></div></fieldset>'+
+ '<fieldset class="slot-list" data-slot-group="weekend" '+(hasWeekend?'':'hidden')+'><legend>Tramos de fin de semana (Viernes a Domingo)</legend>'+weekendSlots.map(sl=>slotRow(sl,weekendSlots.length>1,'weekend')).join('')+'<div class="actions"><button type="button" class="soft" data-op="add-section-slot" data-group="weekend">+ Añadir tramo fin de semana</button></div></fieldset>'+
+ '<fieldset class="slot-list template-list"><legend>Plantillas de turno sugeridas (opcional)</legend><p class="muted">El motor priorizará estos bloques exactos antes de cortar horas libres (ideal para Apertura, Intermedio, Cierre o Refuerzo).</p><div id="template-rows">'+templates.map(templateRow).join('')+'</div><div class="actions"><button type="button" class="soft" data-op="add-section-template">+ Añadir plantilla</button><button type="button" class="soft" data-op="preset-kfc-templates">Cargar turnos típicos (07–15 / 10–18 / 15–23 / 19–23)</button></div></fieldset>'+
+ '<fieldset><legend>Días activos</legend>'+days.map((d,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(z.days.includes(i)?'checked':'')+'>'+d+'</label>').join('')+'</fieldset><button>Guardar sección</button></form></div>';
 }
+
 export const contractOrder=['FT','75','PT'];
 export const contractLabels={FT:'Jornada 100%','75':'Jornada 75%',PT:'Jornada 50%'};
 export function employeeForm(s,id='',showPicker=true){

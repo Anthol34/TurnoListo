@@ -1,11 +1,12 @@
 import {openEmployeeProfile} from './employee-profile.js';
-import {shareWeeklySchedule} from './schedule-share.js';
+import {shareWeeklySchedule,openAuditModal} from './schedule-share.js';
 import {hasWorkerSession,showWorker} from './worker.js';
 import {showLogin,renderAccountButton,openUserManagement} from './account.js';
 import {explainWeeklyPlan} from '../domain/planner.js';
+import {auditWeek,diffSchedules} from '../domain/audit.js';
 import {roster,dayTimeline,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
-import {sectionForm,slotRow,contractOrder,contractLabels} from './manage.js';
-import {days,clock,hour,hours,candidates,overlaps,classOverlaps,blocksTimeOff} from '../domain/week.js';
+import {sectionForm,slotRow,templateRow,contractOrder,contractLabels} from './manage.js';
+import {days,clock,hours,candidates,overlaps,sameDayConflict,blocksCommitment,blocksTimeOff,commitmentLabel,sectionTemplates,shiftLabel} from '../domain/week.js';
 import {openRoom,action,weekStart,hasSession,currentAccount} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),modal=document.querySelector('#shift-modal');
@@ -19,95 +20,169 @@ const name=id=>person(id)?.name||'';
 const ruleOf=(s,c)=>s.rules[c]||{minH:30,maxH:30,minD:4,maxD:5,lengths:[4,5,6,8]};
 const badge=(s,w=false)=>`<span class="pill ${w?'warm':''}">${safe(s)}</span>`;
 const button=(op,label,id='',soft=false)=>`<button type="button" data-op="${op}" data-id="${safe(id)}" class="${soft?'soft':''}">${label}</button>`;
-const slot=t=>`${days[t.d]} · ${clock(t.a)}–${clock(t.b)}`;
+const slot=t=>`${days[t.d]} · ${shiftLabel(t)}`;
 function flash(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',6500)}
 function title(h,sub,tag){return `<section class="hero"><div><small>Semana del ${weekMeta(weekStart()).label}</small><h1>${h}</h1><p>${sub}</p></div><div class="ticket">${tag}</div></section>`}
+
+function groupLeaveRequests(requests){
+ const sorted=[...requests].filter(r=>r.state!=='cancelled').sort((a,b)=>
+  a.person.localeCompare(b.person)||a.state.localeCompare(b.state)||a.day.localeCompare(b.day)
+ );
+ const groups=[];
+ for(const r of sorted){
+  const prev=groups.at(-1);
+  if(prev&&prev.person===r.person&&prev.state===r.state&&String(prev.a)===String(r.a)&&String(prev.b)===String(r.b)&&(prev.reason||'')===(r.reason||'')&&shiftIso(prev.endDay,1)===r.day){
+   prev.endDay=r.day;
+   prev.ids.push(r.id);
+  }else{
+   groups.push({person:r.person,state:r.state,a:r.a,b:r.b,reason:r.reason||'',startDay:r.day,endDay:r.day,ids:[r.id]});
+  }
+ }
+ return groups.sort((a,b)=>(a.state==='pending'?0:1)-(b.state==='pending'?0:1)||a.startDay.localeCompare(b.startDay));
+}
+
+function formatDateRange(startIso,endIso){
+ const fmt=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+ if(startIso===endIso)return new Date(startIso+'T12:00:00Z').toLocaleDateString('es',{weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+ const count=Math.round((new Date(endIso+'T00:00:00Z')-new Date(startIso+'T00:00:00Z'))/86400000)+1;
+ return `${fmt(startIso)} – ${fmt(endIso)} (${count} días)`;
+}
+
 function permissionCards(){
- const requests=data.leave_requests||[];
- if(!requests.length)return '';
- const states={pending:'Por revisar',covering:'Buscando relevo',approved:'Aprobado',denied:'Denegado',cancelled:'Retirado'};
- return '<h2>Permisos por día</h2><section class="grid">'+[...requests].sort((a,b)=>(a.state==='pending'?0:1)-(b.state==='pending'?0:1)||a.day.localeCompare(b.day)).map(r=>{
- const date=new Date(r.day+'T12:00:00Z').toLocaleDateString('es',{weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
- const span=r.a!=null?`${clock(Number(r.a))}–${clock(Number(r.b))}`:'Todo el día';
- return '<article class="card"><div class="line"><h3>'+safe(name(r.person))+'</h3>'+badge(states[r.state],r.state==='pending'||r.state==='covering')+'</div><p><strong>'+safe(date)+'</strong> · '+safe(span)+'</p>'+(r.reason?'<p>'+safe(r.reason)+'</p>':'')+(r.state==='pending'?'<p class="muted">Si tiene turnos'+(r.a!=null?' en esa franja':'')+', el permiso se confirma cuando se cubran.</p><div class="actions"><button type="button" data-op="leave-approve" data-id="'+r.id+'" data-date="'+r.day+'">Aprobar y buscar relevo</button><button type="button" class="soft" data-op="leave-deny" data-id="'+r.id+'" data-date="'+r.day+'">Denegar</button></div>':r.state==='covering'?'<p class="muted">Esperando la aceptación de los relevos.</p>':'')+'</article>';
+ const groups=groupLeaveRequests(data.leave_requests||[]);
+ const quickBtn=data.state.people.length?`<div class="line"><h2>Permisos puntuales (1 o varios días)</h2><div class="actions"><label class="inline-picker">Registrar permiso a <select id="quick-leave-person">${opts(data.state.people.map(p=>[p.id,p.name]))}</select></label><button type="button" class="soft" data-op="quick-open-leaves">+ Nuevo permiso</button></div></div>`:'<h2>Permisos puntuales</h2>';
+ if(!groups.length)return `<section class="panel">${quickBtn}<p class="muted">Sin permisos solicitados o registrados.</p></section>`;
+ const states={pending:'Por revisar',covering:'Buscando relevo',approved:'Aprobado',denied:'Denegado'};
+ return quickBtn+'<section class="grid">'+groups.map(g=>{
+  const span=g.a!=null?`${clock(Number(g.a))}–${clock(Number(g.b))}`:'Todo el día';
+  const idsCsv=g.ids.join(',');
+  return '<article class="card"><div class="line"><h3>'+safe(name(g.person))+'</h3>'+badge(states[g.state]||g.state,g.state==='pending'||g.state==='covering')+'</div><p><strong>'+safe(formatDateRange(g.startDay,g.endDay))+'</strong> · '+safe(span)+'</p>'+(g.reason?'<p>'+safe(g.reason)+'</p>':'')+
+   (g.state==='pending'
+    ?'<p class="muted">Puedes liberar sus turnos para que el motor reacomode al equipo, o abrir solicitudes individuales de relevo.</p><div class="actions"><button type="button" data-op="leave-approve-replan" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Aprobar y reacomodar</button><button type="button" class="soft" data-op="leave-approve" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Pedir relevo</button><button type="button" class="soft" data-op="leave-deny" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Denegar</button></div>'
+    :g.state==='covering'
+     ?'<p class="muted">Esperando aceptación de relevos.</p>'
+     :'<div class="actions"><button type="button" class="soft" data-op="open-profile-leaves" data-id="'+safe(g.person)+'">Gestionar en ficha</button></div>')+
+   '</article>';
  }).join('')+'</section>';
 }
-async function decidePermission(id,decision,date){
- const ok=await save('leave_decide',{id,decision});
- if(ok&&decision==='approve'){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const week=d.toISOString().slice(0,10);if(week!==weekStart())await switchWeek(week)}
+
+async function decidePermission(idsCsv,decision,date,clearShifts=false){
+ const ids=String(idsCsv||'').split(',').filter(Boolean);
+ if(!ids.length)return;
+ const ok=await save('leave_decide',{ids,decision,clear_shifts:clearShifts});
+ if(ok&&decision==='approve'){
+  const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);
+  const week=d.toISOString().slice(0,10);
+  if(week!==weekStart())await switchWeek(week);
+  if(clearShifts){tab='Nómina';render();openPlanModal('rebalance')}
+ }
 }
 
 function coverage(){
  const s=data.state,active=s.requests.filter(r=>['open','offered'].includes(r.state));
- return title('Coberturas','Encuentra quién puede cubrir el turno y gestiona las coberturas.',(active.length+(data.leave_requests||[]).filter(r=>r.state==='pending').length)+' pendientes')+
- ((s.requests.length||(data.leave_requests||[]).length)?'':'<div class="panel">Sin solicitudes de cobertura en esta semana.</div>')+
- permissionCards()+'<section class="grid">'+
- [...s.requests].sort((a,b)=>['open','offered','accepted','denied'].indexOf(a.state)-['open','offered','accepted','denied'].indexOf(b.state)).map(r=>{
- const t=s.shifts.find(x=>x.id===r.id),open=r.state==='open',offered=r.state==='offered';
- const choices=candidates(s,t,r);
- let body='';
- if(open||offered){
- body=choices.length?`<label>Persona disponible<select id="cand-${t.id}">${opts(choices.map((p,i)=>[p.id,p.name+' · '+hours(s,p.id)+' h asignadas'+(i===0?' · sugerencia':'')]),r.to||choices[0].id)}</select></label><p class="muted">Conoce la sección, tiene la franja libre y cabe en su contrato. Prioriza sección principal, día libre y menor % de jornada.</p>${button('offer',offered?'Actualizar propuesta':'Proponer cobertura',t.id)}`:'<p>Nadie disponible para este turno.</p>';
- body+=' '+button('deny','Denegar permiso',t.id,true);
- }
- const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
- return `<article class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h2>${safe(name(r.owner))} pide permiso</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p><span class="pill sec-badge">${safe(t.sec)}</span> · ${t.b-t.a} horas${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
- }).join('')+'</section><section class="panel"><div class="line"><h2>Dotación del '+days[day].toLowerCase()+'</h2><label>Día<select id="day">'+opts(days.map((n,i)=>[i,n]),day)+'</select></label></div>'+staffing(s,day)+'</section>'+button('read','Actualizar', '',true);
+ const pendGroups=groupLeaveRequests((data.leave_requests||[]).filter(r=>r.state==='pending')).length;
+ return title('Coberturas','Gestiona permisos de uno o varios días, relevos puntuales y dotación por tramo.',(active.length+pendGroups)+' pendientes')+
+  permissionCards()+
+  (s.requests.length?'<h2>Relevos de turnos en curso</h2>':'')+
+  '<section class="grid">'+
+  [...s.requests].sort((a,b)=>['open','offered','accepted','denied'].indexOf(a.state)-['open','offered','accepted','denied'].indexOf(b.state)).map(r=>{
+   const t=s.shifts.find(x=>x.id===r.id);if(!t)return '';
+   const open=r.state==='open',offered=r.state==='offered';
+   const choices=candidates(s,t,r);
+   let body='';
+   if(open||offered){
+    body=choices.length?`<label>Persona disponible<select id="cand-${t.id}">${opts(choices.map((p,i)=>[p.id,p.name+' · '+hours(s,p.id)+' h asignadas'+(i===0?' · sugerencia':'')]),r.to||choices[0].id)}</select></label><p class="muted">Respeta ocupaciones fijas, permisos y jornada. Prioriza sección principal y menor % de horas.</p>${button('offer',offered?'Actualizar propuesta':'Proponer cobertura',t.id)}`:'<p>Nadie libre bajo reglas estrictas. Usa <strong>Completar / Reacomodar</strong> en Nómina para mover días libres.</p>';
+    body+=' '+button('deny','Denegar relevo',t.id,true);
+   }
+   const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
+   return `<article class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h2>${safe(name(r.owner))} pide relevo</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p><span class="pill sec-badge">${safe(t.sec)}</span> · ${t.pending?'PENDIENTE':(t.b-t.a)+' horas'}${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
+  }).join('')+'</section><section class="panel"><div class="line"><h2>Dotación del '+days[day].toLowerCase()+'</h2><label>Día<select id="day">'+opts(days.map((n,i)=>[i,n]),day)+'</select></label></div>'+staffing(s,day)+'</section>'+button('read','Actualizar','',true);
 }
+
 function daily(){
- const s=data.state, all=s.shifts.filter(t=>t.d===day).sort((a,b)=>a.a-b.a),w=weekMeta(weekStart());
+ const s=data.state,all=s.shifts.filter(t=>t.d===day).sort((a,b)=>(a.pending?1:0)-(b.pending?1:0)||a.a-b.a),w=weekMeta(weekStart());
  return dayTimeline(s,day,rosterArea,w.startIso)+
- `<details class="panel"><summary>Resumen en tarjetas del ${days[day].toLowerCase()} (${all.length} turnos)</summary><section class="side grid">`+(all.map(t=>{
- const conflict=s.classes.some(c=>c.p===t.p&&overlaps(c,t));
- return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(clock(t.a)+'–'+clock(t.b))}</div><p>${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':''}</div>`;
- }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
- `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
+  `<details class="panel"><summary>Resumen en tarjetas del ${days[day].toLowerCase()} (${all.length} turnos)</summary><section class="side grid">`+(all.map(t=>{
+   const conflict=s.classes.some(c=>c.p===t.p&&blocksCommitment(c,t,0))||blocksTimeOff(s,t.p,t);
+   return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(shiftLabel(t),t.pending)}</div><p>${t.locked?'🔒 ':''}${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce fijo / permiso</span>':''}</div>`;
+  }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
+  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
 }
-function suggestShift(){const f=document.querySelector('#assign');if(!f)return;
+
+function suggestShift(){
+ const f=document.querySelector('#assign');if(!f)return;
  const t={id:'new',sec:f.section.value,d:day,a:Number(f.a.value),b:Number(f.b.value)};
- const people=candidates(data.state,t);f.person.innerHTML=opts(people.map(x=>[x.id,x.name]))||'<option value="">Nadie disponible</option>';f.querySelector('button').disabled=!people.length;
+ const people=candidates(data.state,t);
+ f.person.innerHTML=opts(people.map(x=>[x.id,x.name]))||'<option value="">Nadie disponible</option>';
+ f.querySelector('button').disabled=!people.length;
 }
+
 function statusIcon(ok){
  return ok
   ?'<span class="status-icon" role="img" aria-label="En rango" title="En rango"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#16a34a"/><path d="M6 10.2l2.7 2.8L14.2 7.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>'
   :'<span class="status-icon" role="img" aria-label="Revisar" title="Revisar"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2L19 17.5H1L10 2Z" fill="#facc15" stroke="#a16207" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 7.5v4.5" stroke="#422006" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.1" fill="#422006"/></svg></span>';
 }
+
 function team(){
  const s=data.state;
  const rows=s.people.map(p=>{
- const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
- const hasConflict=work.some(t=>s.classes.some(c=>c.p===p.id&&overlaps(c,t)));
- const ok=!employeeNeedsReview(s,p);
- const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
- const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce con clase</span>':'');
- return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('open-profile','Abrir ficha',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
+  const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
+  const hasConflict=work.some(t=>s.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0))||blocksTimeOff(s,p.id,t));
+  const hasPend=work.some(t=>t.pending);
+  const ok=!employeeNeedsReview(s,p);
+  const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
+  const fixedCount=s.classes.filter(c=>c.p===p.id).length;
+  const leaveCount=(s.time_off||[]).filter(x=>x.p===p.id).length;
+  const metaPills=(fixedCount?`<span class="pill class-tag">${fixedCount} ocup. fija${fixedCount===1?'':'s'}</span>`:'')+(leaveCount?`<span class="pill leave-tag">${leaveCount} permiso${leaveCount===1?'':'s'}</span>`:'')+(hasPend?'<span class="pill pending-tag">PENDIENTE</span>':'');
+  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(d>r.maxD?`<span class="over-tag">${d}/${r.maxD} días</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce fijo/permiso</span>':'');
+  return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(metaPills?'<div class="skills-row">'+metaPills+'</div>':'')+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('open-profile','Ficha',p.id,true)+button('open-profile-leaves','Permiso',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
  });
- return title('Equipo','Datos, clases y acceso de cada persona.',s.people.length+' personas')+'<div class="actions team-toolbar">'+button('open-profile','Añadir empleado','',false)+'</div><section class="grid people-grid">'+rows.join('')+'</section>';
+ return title('Equipo','Datos, ocupaciones fijas, permisos y acceso de cada persona.',s.people.length+' personas')+'<div class="actions team-toolbar">'+button('open-profile','Añadir empleado','',false)+'</div><section class="grid people-grid">'+rows.join('')+'</section>';
 }
+
 function rules(){
  const buf=Number(data.state.classBuffer||0);
- return `<form id="class-buffer-form" class="panel"><h2>Margen entre clases y turnos</h2><p>Evita que el relleno automático asigne turnos pegados al inicio o salida de clases universitarias.</p><div class="filters"><label>Margen de traslado<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label></div><button>Guardar margen</button></form>`+
- '<h2>Reglas de jornada</h2><p>Los máximos se validan al asignar. Los mínimos se revisan en el resumen del equipo.</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('')+'<p class="muted">Con 20 h semanales puedes distribuir 5 × 4 h, 4 × 5 h o 2 × 8 h + 1 × 4 h.</p>';
+ const extraH=Number(data.state.exceptionMaxExtraH??4);
+ const extraD=Boolean(data.state.exceptionAllowExtraDay);
+ const extraLen=data.state.exceptionAllowLength!==false;
+ return `<form id="class-buffer-form" class="panel"><h2>Motor inteligente y nivel de excepciones</h2><p>Configura el margen frente a ocupaciones fijas y qué excepciones controladas con alerta puede proponer el motor cuando falte personal.</p><div class="filters"><label>Margen con clases / otro trabajo<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label><label>Tope de horas extra en Nivel 3<select name="exceptionMaxExtraH">${[[0,'0 h (estricto, sin horas extra)'],[2,'+2 h con alerta'],[4,'+4 h con alerta (recomendado · ej. 24 h en 50%)'],[6,'+6 h con alerta'],[8,'+8 h con alerta'],[12,'+12 h con alerta']].map(([v,l])=>`<option value="${v}" ${extraH===v?'selected':''}>${l}</option>`).join('')}</select></label></div><div class="filters"><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowLength" ${extraLen?'checked':''}> Permitir duraciones flexibles (4 a 10 h) en Nivel 3</label><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowExtraDay" ${extraD?'checked':''}> Permitir +1 día adicional como último recurso en Nivel 3</label></div><button>Guardar ajustes del motor</button></form>`+
+  '<h2>Reglas de jornada</h2><p>El motor prioriza cumplir exactamente estos rangos (Niveles 1 y 2) antes de sugerir excepciones (Nivel 3).</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('');
 }
+
 function payroll(){
  const w=weekMeta(weekStart());
  return '<div class="payroll-toolbar"><div role="tablist" class="view-tabs" aria-label="Vista de Nómina"><button type="button" role="tab" id="payroll-week-tab" data-payroll-view="week" aria-controls="payroll-panel" aria-selected="'+(payrollView==='week')+'" tabindex="'+(payrollView==='week'?0:-1)+'">Semana</button><button type="button" role="tab" id="payroll-day-tab" data-payroll-view="day" aria-controls="payroll-panel" aria-selected="'+(payrollView==='day')+'" tabindex="'+(payrollView==='day'?0:-1)+'">Día</button></div></div><div id="payroll-panel" role="tabpanel" aria-labelledby="payroll-'+payrollView+'-tab">'+(payrollView==='week'?roster(data.state,rosterArea,true,w.startIso):daily())+'</div>';
 }
+
 function configuration(){
- return title('Configuración','Dotación, reglas de jornada y accesos de los encargados.','Local')+
- (currentAccount()?.role==='admin'?'<section class="panel"><div class="line"><div><h2>Usuarios encargados</h2><p class="muted">Crea cuentas y administra sus accesos al local.</p></div>'+button('manage-users','Gestionar usuarios','',true)+'</div></section>':'')+
- sectionForm(data.state,sectionId)+rules();
+ return title('Configuración','Dotación por día, plantillas de turno, motor inteligente y reglas de jornada.','Local')+
+  (currentAccount()?.role==='admin'?'<section class="panel"><div class="line"><div><h2>Usuarios encargados</h2><p class="muted">Crea cuentas y administra sus accesos al local.</p></div>'+button('manage-users','Gestionar usuarios','',true)+'</div></section>':'')+
+  sectionForm(data.state,sectionId)+rules();
 }
-function openProfile(id,opener){
- openEmployeeProfile({employeeId:id,initialState:data.state,opener,onUpdate:result=>{data=result;render()},onCopy:copyEmployeeAccess,onWhatsApp:shareEmployeeWhatsApp});
+
+function openProfile(id,opener,initialTab='data'){
+ openEmployeeProfile({
+  employeeId:id,
+  initialState:data.state,
+  leaveRequests:data.leave_requests||[],
+  initialTab,
+  opener,
+  onUpdate:result=>{data=result;render()},
+  onCopy:copyEmployeeAccess,
+  onWhatsApp:shareEmployeeWhatsApp
+ });
 }
+
 function employeeNeedsReview(s,p){
  const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
- return h<r.minH||h>r.maxH||d<r.minD||d>r.maxD||work.some(t=>!r.lengths.includes(t.b-t.a)||s.classes.some(c=>c.p===p.id&&overlaps(c,t)));
+ if(work.some(t=>t.pending||s.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0))||blocksTimeOff(s,p.id,t)))return true;
+ return h<r.minH||h>r.maxH||d<r.minD||d>r.maxD||work.some(t=>!t.pending&&!r.lengths.includes(t.b-t.a));
 }
+
 function navTab(label){
- const count=label==='Coberturas'?(data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+(data.leave_requests||[]).filter(r=>r.state==='pending').length):label==='Equipo'?data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length:0;
- const description=count?(label==='Coberturas'?count+' solicitudes de cobertura pendientes':count+' empleados por revisar'):'';
+ const pendGroups=groupLeaveRequests((data.leave_requests||[]).filter(r=>r.state==='pending')).length;
+ const count=label==='Coberturas'?(data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+pendGroups):label==='Equipo'?data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length:0;
+ const description=count?(label==='Coberturas'?count+' solicitudes pendientes':count+' empleados por revisar'):'';
  const icon=count?'<span class="nav-notification" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="nav-count">'+(count>99?'99+':count)+'</span></span>':'';
  return '<button data-tab="'+label+'" aria-current="'+(tab===label)+'"'+(count?' aria-label="'+label+', '+description+'" title="'+description+'"':'')+'><span>'+label+'</span>'+icon+'</button>';
 }
@@ -115,10 +190,8 @@ function navTab(label){
 function drawerTab(label){
  const paths={
   'Nómina':'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M9 10v11M15 10v11M7 2v4M17 2v4"/>',
-
   'Coberturas':'<path d="M4 7h15l-4-4M20 17H5l4 4M19 7l-4 4M5 17l4-4"/>',
   'Equipo':'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M17 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3"/>',
-
   'Configuración':'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/>'
  };
  const icon='<svg class="drawer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[label]+'</svg>';
@@ -163,7 +236,6 @@ mobileMenu.addEventListener('keydown',e=>{
 });
 
 function render(){
-
  const w=weekMeta(weekStart());
  const screens={Nómina:payroll,Coberturas:coverage,Equipo:team,Configuración:configuration};
  renderAccountButton(init);
@@ -176,56 +248,93 @@ function render(){
  menuButton.setAttribute('aria-label','Abrir menú de secciones'+(alertCount?', '+alertCount+' avisos pendientes':''));
  app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=false;const summary=el.querySelector('summary');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-controls','staff-modal')});
 }
+
 async function save(op,args={}){
  if(busy)return;busy=true;
  const trigger=document.activeElement?.closest('button'),old=trigger?.textContent;
- const label=({read:'Actualizando la semana…',plan:'Asignando turnos…',offer:'Enviando propuesta…',classes:'Guardando horario…',copy_week:'Copiando semana anterior…'})[op]||'Guardando cambios…';
+ const label=({read:'Actualizando la semana…',plan:'Asignando turnos…',replan:'Aplicando reacomodo…',offer:'Enviando propuesta…',classes:'Guardando ocupaciones…',copy_week:'Copiando semana anterior…',publish_week:'Guardando versión enviada…'})[op]||'Guardando cambios…';
  clearTimeout(timer);notice.textContent=label;notice.classList.add('pending');app.setAttribute('aria-busy','true');app.inert=true;
  if(trigger){trigger.textContent=label;trigger.disabled=true}
- try{data=await action(op,args);proposal=null;render();flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):op==='copy_week'?'Turnos copiados de la semana anterior':'Cambio guardado');return true}
- catch(e){flash(e.message);if(op==='plan'){proposal=null;render()}return false}
+ try{
+  data=await action(op,args);proposal=null;render();
+  flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):op==='replan'?'Reacomodo semanal aplicado':op==='copy_week'?'Turnos copiados de la semana anterior':op==='publish_week'?'Versión publicada guardada':'Cambio guardado');
+  return true;
+ }catch(e){flash(e.message);if(op==='plan'||op==='replan'){proposal=null;render()}return false}
  finally{busy=false;app.inert=false;app.removeAttribute('aria-busy');notice.classList.remove('pending');if(trigger?.isConnected){trigger.textContent=old;trigger.disabled=false}}
 }
+
+async function silentPublish(){
+ data=await action('publish_week',{});
+ render();
+}
+
 function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h,clock(h)]);return out}
+
 function openShiftModal(pid,d,editId,startHint){
  const s=data.state,p=person(pid);if(!p)return;
  const r=ruleOf(s,p.contract),skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
- const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>x.a-y.a);
+ const dayLeaves=(s.time_off||[]).filter(x=>x.p===pid&&x.d===d);
+ const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>(x.pending?1:0)-(y.pending?1:0)||x.a-y.a);
  if(editId===undefined&&startHint===undefined&&dayShifts.length)editId=dayShifts[0].id;
  const editing=editId?dayShifts.find(t=>t.id===editId):null;
  const dur0=r.lengths[0]||8;
- let defaultA=editing?editing.a:(startHint!==undefined?startHint:12);
- if(!editing&&startHint===undefined&&(dayShifts.length||dayClasses.length)){
+ let defaultA=editing&&!editing.pending?editing.a:(startHint!==undefined?startHint:12);
+ if((!editing||editing.pending)&&startHint===undefined&&(dayShifts.length||dayClasses.length)){
   const order=[...Array.from({length:Math.max(0,(24-dur0-12)*2+1)},(_,i)=>12+i*0.5),...Array.from({length:10},(_,i)=>7+i*0.5)];
   for(const h of order){
    if(h+dur0>24)continue;
    const probe={d,a:h,b:h+dur0};
-   if(![...dayShifts,...dayClasses].some(x=>overlaps(x,probe))){defaultA=h;break}
+   if(!dayShifts.some(x=>sameDayConflict(x,probe))&&!dayClasses.some(c=>blocksCommitment(c,probe,0))){defaultA=h;break}
   }
  }
- const defaultB=editing?editing.b:Math.min(24,defaultA+dur0);
- const existingHtml=dayShifts.length?`<div class="modal-shifts">${dayShifts.map(t=>`<div class="line row"><span>${clock(t.a)}–${clock(t.b)} · ${safe(t.sec)}</span><span class="actions">${editing?.id===t.id?'<small class="muted">Editando</small>':`<button type="button" class="soft" data-edit-shift="${safe(t.id)}">Editar</button>`}<button type="button" class="soft danger" data-del-shift="${safe(t.id)}">Quitar</button></span></div>`).join('')}</div>`:'';
- modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${contractLabels[p.contract]||p.contract} · Duración permitida: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${existingHtml}${dayClasses.length?`<p class="danger">Clases hoy: ${dayClasses.map(c=>`${clock(c.a)}–${clock(c.b)}`).join(', ')}</p>`:''}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),editing?editing.sec:skills[0])}</select></label><label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">${editing?'Guardar cambios':'Asignar turno'}</button>${editing?'<button type="button" class="soft" id="modal-new">Nuevo</button>':''}<button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
- const form=modal.querySelector('#modal-assign'),status=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]');
+ const defaultB=editing&&!editing.pending?editing.b:Math.min(24,defaultA+dur0);
+ const existingHtml=dayShifts.length?`<div class="modal-shifts">${dayShifts.map(t=>`<div class="line row"><span>${t.locked?'🔒 ':''}${safe(shiftLabel(t))} · ${safe(t.sec)}</span><span class="actions">${editing?.id===t.id?'<small class="muted">Editando</small>':`<button type="button" class="soft" data-edit-shift="${safe(t.id)}">Editar</button>`}<button type="button" class="soft danger" data-del-shift="${safe(t.id)}">Quitar</button></span></div>`).join('')}</div>`:'';
+ const fixedInfo=dayClasses.length?`<p class="danger">Ocupaciones hoy: ${dayClasses.map(c=>`${safe(commitmentLabel(c))} (${clock(c.a)}–${clock(c.b)})`).join(', ')}</p>`:'';
+ const leaveInfo=dayLeaves.length?`<p class="danger">Permiso registrado: ${dayLeaves.map(l=>l.a!=null?`${clock(Number(l.a))}–${clock(Number(l.b))}`:'Todo el día').join(', ')}</p>`:'';
+
+ modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${contractLabels[p.contract]||p.contract} · Duración regla: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${existingHtml}${fixedInfo}${leaveInfo}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),editing?editing.sec:skills[0])}</select></label><label data-time-field>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label data-time-field>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label></div><div id="modal-templates" class="actions"></div><div class="filters"><label>Tarea / Nota (opcional)<input name="note" maxlength="24" value="${safe(editing?.note||'')}" placeholder="Ej. BODEGA, APOYO…"></label></div><div class="modal-checks"><label class="checkbox-inline"><input type="checkbox" name="pending" ${editing?.pending?'checked':''}> Marcar como PENDIENTE (sin horario aún)</label><label class="checkbox-inline"><input type="checkbox" name="locked" ${editing?.locked?'checked':''}> 🔒 Fijar con candado (no mover al reacomodar)</label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">${editing?'Guardar cambios':'Asignar turno'}</button>${editing&&!editing.pending?'<button type="button" class="soft" id="modal-new">Nuevo</button>':''}<button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
+
+ const form=modal.querySelector('#modal-assign'),status=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]'),tplBox=modal.querySelector('#modal-templates');
  const otherShifts=dayShifts.filter(t=>t.id!==editId);
- const baseH=hours(s,pid)-(editing?editing.b-editing.a:0);
+ const baseH=hours(s,pid)-(editing&&!editing.pending?editing.b-editing.a:0);
+
+ function renderTemplates(){
+  const secObj=sections(s).find(z=>z.name===form.section.value);
+  const tpls=sectionTemplates(secObj);
+  tplBox.innerHTML=tpls.length&&!form.pending.checked
+   ?tpls.map(tp=>`<button type="button" class="soft tpl-chip" data-tpl-pick="${tp.a}|${tp.b}">${safe(tp.name)} (${clock(tp.a)}–${clock(tp.b)})</button>`).join('')
+   :'';
+  tplBox.querySelectorAll('[data-tpl-pick]').forEach(btn=>btn.onclick=()=>{
+   const [ta,tb]=btn.dataset.tplPick.split('|').map(Number);
+   form.a.value=ta;form.b.value=tb;validate();
+  });
+ }
+
  function validate(){
-  const a=Number(form.a.value),b=Number(form.b.value),dur=b-a,sec=form.section.value;
-  const cand={id:editId||'new',p:pid,sec,d,a,b};
+  const isPend=form.pending.checked;
+  form.querySelectorAll('[data-time-field]').forEach(el=>el.hidden=isPend);
+  renderTemplates();
+  const a=isPend?0:Number(form.a.value),b=isPend?0:Number(form.b.value),dur=b-a,sec=form.section.value;
+  const cand={id:editId||'new',p:pid,sec,d,a,b,pending:isPend};
   let err='';const warns=[];
-  if(dur<=0)err='La hora de salida debe ser posterior a la entrada.';
-  else if(otherShifts.some(t=>overlaps(t,cand)))err='Choca con otro turno del día.';
+  if(!isPend&&dur<=0)err='La hora de salida debe ser posterior a la entrada.';
+  else if(otherShifts.some(t=>sameDayConflict(t,cand)))err=isPend?'Ya tiene otro turno ese día. Quítalo o edítalo para marcar PENDIENTE.':'Choca con otro turno del día.';
   else if(blocksTimeOff(s,pid,cand))err='Tiene un permiso aprobado o en cobertura para esa franja.';
   if(!err){
-   if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de las reglas (${r.lengths.join(', ')} h).`);
-   if(baseH+dur>r.maxH)warns.push(`Supera el máximo semanal (${baseH+dur}/${r.maxH} h · +${baseH+dur-r.maxH} h extra).`);
-   const usedDays=new Set([...s.shifts.filter(t=>t.p===pid&&t.id!==editId),cand].map(t=>t.d)).size;
-   if(usedDays>r.maxD)warns.push(`Supera el máximo de días (${usedDays}/${r.maxD}).`);
-   const classHits=dayClasses.filter(c=>overlaps(c,cand)).map(c=>`${clock(c.a)}–${clock(c.b)}`);
-   if(classHits.length)warns.push(`Se solapa con clase (${classHits.join(', ')}).`);
-   const buf=Number(s.classBuffer||0);
-   if(!classHits.length&&buf>0&&dayClasses.some(c=>classOverlaps(c,cand,buf)))warns.push(`Queda a menos de ${buf*60} min de una clase.`);
+   if(isPend){
+    const fullUnavailable=dayClasses.find(c=>c.a<=0&&c.b>=24);
+    if(fullUnavailable)warns.push(`Día marcado como "${commitmentLabel(fullUnavailable)}".`);
+   }else{
+    if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de las reglas (${r.lengths.join(', ')} h).`);
+    if(baseH+dur>r.maxH)warns.push(`Supera el máximo semanal (${baseH+dur}/${r.maxH} h · +${baseH+dur-r.maxH} h extra).`);
+    const usedDays=new Set([...s.shifts.filter(t=>t.p===pid&&t.id!==editId),cand].map(t=>t.d)).size;
+    if(usedDays>r.maxD)warns.push(`Supera el máximo de días (${usedDays}/${r.maxD}).`);
+    const fixedHits=dayClasses.filter(c=>blocksCommitment(c,cand,0)).map(c=>`${commitmentLabel(c)} ${clock(c.a)}–${clock(c.b)}`);
+    if(fixedHits.length)warns.push(`Se solapa con ocupación fija (${fixedHits.join(', ')}).`);
+    const buf=Number(s.classBuffer||0);
+    if(!fixedHits.length&&buf>0&&dayClasses.some(c=>blocksCommitment(c,cand,buf)))warns.push(`Queda a menos de ${buf*60} min de una ocupación fija.`);
+   }
   }
   if(err){
    status.textContent=err;status.className='danger';
@@ -237,25 +346,41 @@ function openShiftModal(pid,d,editId,startHint){
    submit.textContent=editing?'Guardar con alerta':'Asignar con alerta';
    submit.className='warn-btn';
   }else{
-   status.textContent=`Duración: ${dur} h · Válido`;
+   status.textContent=isPend?'Se reservará el día como PENDIENTE (0 h computadas hasta definir horario).':`Duración: ${dur} h · Válido`;
    status.className='muted';
    submit.textContent=editing?'Guardar cambios':'Asignar turno';
    submit.className='';
   }
   submit.disabled=Boolean(err);
  }
+
  form.onchange=validate;
  modal.querySelector('#modal-cancel').onclick=()=>modal.close();
  modal.querySelector('#modal-new')?.addEventListener('click',()=>openShiftModal(pid,d,''));
  modal.querySelectorAll('[data-edit-shift]').forEach(btn=>btn.onclick=()=>openShiftModal(pid,d,btn.dataset.editShift));
  modal.querySelectorAll('[data-del-shift]').forEach(btn=>btn.onclick=async()=>{modal.close();await save('remove_shift',{shift:btn.dataset.delShift})});
- form.onsubmit=async e=>{e.preventDefault();validate();if(submit.disabled)return;modal.close();await save(editing?'edit_shift':'assign',editing?{shift:editing.id,section:form.section.value,d,a:Number(form.a.value),b:Number(form.b.value)}:{section:form.section.value,d,a:Number(form.a.value),b:Number(form.b.value),person:pid})};
+ form.onsubmit=async e=>{
+  e.preventDefault();validate();if(submit.disabled)return;modal.close();
+  const isPend=form.pending.checked;
+  const payload={
+   section:form.section.value,
+   d,
+   a:isPend?0:Number(form.a.value),
+   b:isPend?0:Number(form.b.value),
+   pending:isPend,
+   note:form.note.value.trim(),
+   locked:form.locked.checked
+  };
+  await save(editing?'edit_shift':'assign',editing?{...payload,shift:editing.id}:{...payload,person:pid});
+ };
  validate();
  if(!modal.open)modal.showModal();
 }
+
 if(modal&&!('closedBy' in HTMLDialogElement.prototype)){
  modal.addEventListener('click',e=>{if(e.target!==modal)return;const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()});
 }
+
 const staffModal=document.createElement('dialog');
 staffModal.id='staff-modal';
 staffModal.setAttribute('aria-labelledby','staff-modal-title');
@@ -294,33 +419,32 @@ staffModal.addEventListener('keydown',e=>{
 
 staffBody.onclick=async e=>{
  const btn=e.target.closest('[data-staff-person]');if(!btn||staffSaving)return;
- const person=btn.dataset.staffPerson,a=Number(btn.dataset.staffA),b=Number(btn.dataset.staffB);
- if(!staffingWorkers(data.state,staffSection,staffDay,a,b).some(w=>w.p.id===person)){
- staffStatus.textContent='La disponibilidad cambió. Actualiza la semana.';return;
+ const personId=btn.dataset.staffPerson,a=Number(btn.dataset.staffA),b=Number(btn.dataset.staffB);
+ if(!staffingWorkers(data.state,staffSection,staffDay,a,b).some(w=>w.p.id===personId)){
+  staffStatus.textContent='La disponibilidad cambió. Actualiza la semana.';return;
  }
  staffSaving=true;staffBody.inert=true;staffBody.setAttribute('aria-busy','true');
  staffModal.querySelector('#staff-modal-close').disabled=true;
  btn.disabled=true;btn.textContent='Asignando…';staffStatus.textContent='Guardando la asignación…';staffStatus.classList.add('pending');
  try{
- const ok=await save('assign',{person,section:staffSection,d:staffDay,a,b});
- if(ok){refreshStaffBody();staffStatus.textContent='Turno asignado. Disponibilidad actualizada.'}
- else{btn.disabled=false;btn.textContent='Reintentar asignación';staffStatus.textContent=notice.textContent}
+  const ok=await save('assign',{person:personId,section:staffSection,d:staffDay,a,b});
+  if(ok){refreshStaffBody();staffStatus.textContent='Turno asignado. Disponibilidad actualizada.'}
+  else{btn.disabled=false;btn.textContent='Reintentar asignación';staffStatus.textContent=notice.textContent}
  }finally{
- staffSaving=false;staffBody.inert=false;staffBody.removeAttribute('aria-busy');staffStatus.classList.remove('pending');staffModal.querySelector('#staff-modal-close').disabled=false;
- staffStatus.tabIndex=-1;staffStatus.focus();
+  staffSaving=false;staffBody.inert=false;staffBody.removeAttribute('aria-busy');staffStatus.classList.remove('pending');staffModal.querySelector('#staff-modal-close').disabled=false;
+  staffStatus.tabIndex=-1;staffStatus.focus();
  }
 };
-
-
 
 const planModal=document.createElement('dialog');
 planModal.id='plan-modal';
 planModal.setAttribute('aria-labelledby','plan-modal-title');
 planModal.setAttribute('aria-describedby','plan-modal-description');
-planModal.innerHTML='<div class="plan-modal-head"><div><h2 id="plan-modal-title" tabindex="-1">Propuesta semanal</h2><p id="plan-modal-description">Revisa los turnos propuestos y desmarca los que prefieras omitir.</p></div><button type="button" class="soft" id="plan-close">Cerrar</button></div><p id="plan-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="plan-body"></div>';
+planModal.innerHTML='<div class="plan-modal-head"><div><h2 id="plan-modal-title" tabindex="-1">Motor inteligente de horarios</h2><p id="plan-modal-description">Completa huecos respetando turnos actuales o reacomoda días libres en cadena ante permisos o excesos.</p></div><button type="button" class="soft" id="plan-close">Cerrar</button></div><div id="plan-controls" class="plan-controls"></div><p id="plan-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="plan-body"></div>';
 document.body.append(planModal);
-const planStatus=planModal.querySelector('#plan-status'),planBody=planModal.querySelector('#plan-body'),planClose=planModal.querySelector('#plan-close');
-let planSaving=false,planRun=0,planSnapshot=null;
+const planControls=planModal.querySelector('#plan-controls'),planStatus=planModal.querySelector('#plan-status'),planBody=planModal.querySelector('#plan-body'),planClose=planModal.querySelector('#plan-close');
+let planSaving=false,planRun=0,planSnapshot=null,planMode='fill',planFromDay=0,planAllowExc=false;
+
 function groupedProposal(){
  const indexed=proposal.map((t,i)=>({...t,index:i}));
  const dates=weekMeta(weekStart()).dates;
@@ -328,39 +452,91 @@ function groupedProposal(){
   const turns=indexed.filter(t=>t.d===d);
   if(!turns.length)return '';
   const areas=[...new Set(turns.map(t=>t.sec))].sort((a,b)=>a.localeCompare(b,'es'));
-  return '<details class="plan-day" data-plan-day="'+d+'"><summary><span class="plan-day-name">'+label+' '+dates[d].getUTCDate()+'</span><span class="plan-day-count" data-day-count="'+d+'"></span><span class="plan-day-chevron" aria-hidden="true">⌄</span></summary><div class="plan-day-content"><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+(t.reason?'<br><small class="muted">'+safe(t.reason)+'</small>':'')+'</span></label>').join('')+'</div></section>').join('')+'</div></details>';
+  return '<details class="plan-day" data-plan-day="'+d+'" open><summary><span class="plan-day-name">'+label+' '+dates[d].getUTCDate()+'</span><span class="plan-day-count" data-day-count="'+d+'"></span><span class="plan-day-chevron" aria-hidden="true">⌄</span></summary><div class="plan-day-content"><div class="plan-day-tools"><label><input type="checkbox" data-select-day="'+d+'" checked> Seleccionar todo el '+label.toLowerCase()+'</label></div>'+areas.map(area=>'<section class="plan-section" aria-labelledby="plan-section-'+d+'-'+areas.indexOf(area)+'"><h4 id="plan-section-'+d+'-'+areas.indexOf(area)+'"><span class="pill sec-badge" style="--sec:'+safe(sectionColor(data.state,area))+'">'+safe(area)+'</span></h4><div class="grid plan-grid">'+turns.filter(t=>t.sec===area).sort((a,b)=>a.a-b.a||name(a.p).localeCompare(name(b.p),'es')).map(t=>'<label class="plan-row'+(t.tier===3?' plan-row-exc':'')+'"><input name="pick" type="checkbox" checked value="'+t.index+'"><span><strong>'+safe(name(t.p))+'</strong><br>'+clock(t.a)+'–'+clock(t.b)+(t.reason?'<br><small class="'+(t.tier===3?'exc-note':'muted')+'">'+safe(t.reason)+'</small>':'')+'</span></label>').join('')+'</div></section>').join('')+'</div></details>';
  }).join('');
 }
-function planExplainHtml(report){
+
+function planExplainHtml(report,replanDiff){
  const {stats,uncovered}=report;
  const chips=[
   `<span class="pill">${stats.specialists} en sección principal</span>`,
-  stats.backups?`<span class="pill warm">${stats.backups} polivalentes de apoyo</span>`:'',
-  stats.classBuffer?`<span class="pill">Margen clase: ${stats.classBuffer*60} min${stats.bufferProtected?` (${stats.bufferProtected} protegidos)`:''}</span>`:'',
-  uncovered.length?`<span class="pill warm">${uncovered.length} huecos sin cubrir</span>`:'<span class="pill">Sin huecos pendientes</span>'
+  stats.backups?`<span class="pill warm">${stats.backups} polivalentes</span>`:'',
+  stats.removedInvalid?`<span class="pill warm">${stats.removedInvalid} cruces limpiados</span>`:'',
+  stats.rebalanced?`<span class="pill">${stats.rebalanced} reacomodos de días/turnos</span>`:'',
+  stats.exceptions?`<span class="pill over-tag">⚠ ${stats.exceptions} con excepción controlada</span>`:'',
+  stats.classBuffer?`<span class="pill">Margen: ${stats.classBuffer*60} min</span>`:'',
+  uncovered.length?`<span class="pill warm">${uncovered.length} huecos sin cubrir</span>`:'<span class="pill">Cobertura al 100 %</span>'
  ].filter(Boolean).join('');
- const gaps=uncovered.length?`<details class="plan-explain"><summary>Por qué quedaron ${uncovered.length} huecos sin cubrir</summary><ul>${uncovered.map(u=>`<li><strong>${days[u.d].slice(0,3)} · ${safe(u.sec)}</strong> (${clock(u.a)}–${clock(u.b)}): ${safe(u.summary)}</li>`).join('')}</ul></details>`:'';
- return `<div class="plan-summary">${chips}</div>${gaps}`;
+ const gaps=uncovered.length?`<details class="plan-explain" open><summary>Por qué quedaron ${uncovered.length} huecos sin cubrir</summary><ul>${uncovered.map(u=>`<li><strong>${days[u.d].slice(0,3)} · ${safe(u.sec)}</strong> (${clock(u.a)}–${clock(u.b)}): ${safe(u.summary)}</li>`).join('')}</ul>${!planAllowExc?'<div class="actions"><button type="button" class="soft" id="enable-exc-btn">Probar Nivel 3 (excepciones con alerta) para cubrirlos</button></div>':''}</details>`:'';
+ const diffBox=replanDiff?.hasChanges?`<details class="plan-explain plan-diff-box" open><summary>Cambios del reacomodo en ${replanDiff.counts.people} empleado${replanDiff.counts.people===1?'':'s'} (${replanDiff.counts.cells} celdas)</summary><ul>${replanDiff.personDiffs.map(pd=>`<li><strong>${safe(pd.name)}</strong> <small class="muted">(${safe(pd.section)})</small>: ${pd.changes.map(c=>`${safe(c.dayName)} <em>${safe(c.before)} → ${safe(c.after)}</em>`).join(' · ')}</li>`).join('')}</ul></details>`:'';
+ return `<div class="plan-summary">${chips}</div>${diffBox}${gaps}`;
 }
-function openPlanModal(){
+
+function renderPlanControls(){
+ const maxExtra=Number(data.state.exceptionMaxExtraH??4);
+ planControls.innerHTML=`<div class="plan-mode-bar"><div class="view-tabs" role="group" aria-label="Modo del motor"><button type="button" data-plan-mode="fill" aria-selected="${planMode==='fill'}">Completar huecos</button><button type="button" data-plan-mode="rebalance" aria-selected="${planMode==='rebalance'}">Reacomodar semana</button></div>${planMode==='rebalance'?`<label class="inline-picker">Desde <select id="plan-from-day">${days.map((n,i)=>`<option value="${i}" ${planFromDay===i?'selected':''}>${i===0?'Toda la semana (Lunes)':n}</option>`).join('')}</select></label>`:''}<label class="checkbox-inline"><input type="checkbox" id="plan-allow-exc" ${planAllowExc?'checked':''}> Nivel 3: permitir excepciones con alerta (hasta +${maxExtra} h)</label></div>`;
+ planControls.querySelectorAll('[data-plan-mode]').forEach(b=>b.onclick=()=>{planMode=b.dataset.planMode;computePlan()});
+ planControls.querySelector('#plan-from-day')?.addEventListener('change',e=>{planFromDay=Number(e.target.value);computePlan()});
+ planControls.querySelector('#plan-allow-exc').onchange=e=>{planAllowExc=e.target.checked;computePlan()};
+}
+
+function computePlan(){
  const run=++planRun;
- planBody.replaceChildren();planStatus.textContent='Buscando turnos para completar la semana…';planStatus.classList.add('pending');
- planModal.querySelector('h2').textContent='Propuesta · '+weekMeta(weekStart()).label;
- planModal.showModal();planModal.querySelector('h2').focus();
+ renderPlanControls();
+ planBody.replaceChildren();
+ planStatus.textContent=planMode==='rebalance'?'Calculando reacomodo e intercambios de días libres…':'Buscando turnos para completar los huecos…';
+ planStatus.classList.add('pending');
  requestAnimationFrame(()=>setTimeout(()=>{
   if(!planModal.open||run!==planRun)return;
   try{
-   planSnapshot=structuredClone(data.state);
-   const report=explainWeeklyPlan(planSnapshot,sections(planSnapshot));
+   const base=structuredClone(planSnapshot);
+   const report=explainWeeklyPlan(base,sections(base),{mode:planMode,fromDay:planFromDay,allowExceptions:planAllowExc});
    proposal=report.plan;
-   planStatus.textContent=proposal.length?proposal.length+' turnos propuestos.':'No hay turnos adicionales que encajen en los huecos de esta semana con las reglas actuales.';
-   if(!proposal.length){planBody.innerHTML=planExplainHtml(report);return}
-   planBody.innerHTML=planExplainHtml(report)+'<form id="plan"><div class="plan-days">'+groupedProposal()+'</div><div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
+   if(planMode==='rebalance'){
+    const replanDiff=diffSchedules(planSnapshot,planSnapshot.shifts,report.nextShifts,weekMeta(weekStart()).label);
+    planStatus.textContent=replanDiff.hasChanges
+     ?`Reacomodo listo: ${replanDiff.counts.people} empleados ajustados${report.stats.exceptions?` (${report.stats.exceptions} con alerta de excepción)`:''}.`
+     :'La semana ya está equilibrada bajo las reglas actuales.';
+    planBody.innerHTML=planExplainHtml(report,replanDiff)+(replanDiff.hasChanges?`<form id="plan-rebalance"><div class="plan-modal-footer"><span>Los turnos fijados con 🔒 y PENDIENTE se conservan intactos.</span><button type="submit" class="${report.stats.exceptions?'warn-btn':''}">${report.stats.exceptions?'Aplicar reacomodo con alertas':'Aplicar reacomodo'}</button><button type="button" class="soft" id="plan-discard">Cancelar</button></div></form>`:'');
+    planBody.querySelector('#enable-exc-btn')?.addEventListener('click',()=>{planAllowExc=true;computePlan()});
+    planBody.querySelector('#plan-discard')?.addEventListener('click',()=>planModal.close());
+    planBody.querySelector('#plan-rebalance')?.addEventListener('submit',async e=>{
+     e.preventDefault();if(planSaving)return;
+     planSaving=true;planBody.inert=true;planControls.inert=true;planClose.disabled=true;
+     planStatus.textContent='Guardando reacomodo semanal…';planStatus.classList.add('pending');
+     try{
+      const ok=await save('replan',{expected_shifts:planSnapshot.shifts,shifts:report.nextShifts});
+      if(ok)planModal.close();
+      else planStatus.textContent=notice.textContent;
+     }finally{
+      planSaving=false;planBody.inert=false;planControls.inert=false;planClose.disabled=false;planStatus.classList.remove('pending');
+     }
+    });
+    return;
+   }
+
+   // Mode: 'fill'
+   planStatus.textContent=proposal.length
+    ?`${proposal.length} turnos propuestos${report.stats.exceptions?` (${report.stats.exceptions} con excepción controlada)`:''}.`
+    :'No hay turnos adicionales que encajen sin mover días libres. Prueba la pestaña "Reacomodar semana".';
+   if(!proposal.length){
+    planBody.innerHTML=planExplainHtml(report,null)+(planSnapshot.shifts.length?'<div class="actions"><button type="button" id="switch-to-rebalance">Probar Reacomodar semana</button></div>':'');
+    planBody.querySelector('#enable-exc-btn')?.addEventListener('click',()=>{planAllowExc=true;computePlan()});
+    planBody.querySelector('#switch-to-rebalance')?.addEventListener('click',()=>{planMode='rebalance';computePlan()});
+    return;
+   }
+   planBody.innerHTML=planExplainHtml(report,null)+'<form id="plan"><div class="plan-days">'+groupedProposal()+'</div><div class="plan-modal-footer"><span id="plan-count" role="status" aria-live="polite" aria-atomic="true"></span><button type="submit">Asignar seleccionados</button><button type="button" class="soft" id="plan-discard">Descartar</button></div></form>';
+   planBody.querySelector('#enable-exc-btn')?.addEventListener('click',()=>{planAllowExc=true;computePlan()});
    planBody.querySelector('#plan-discard').onclick=()=>planModal.close();
    const form=planBody.querySelector('form'),submit=form.querySelector('[type=submit]');
    function count(){
-    const n=form.querySelectorAll('[name=pick]:checked').length;
-    planBody.querySelector('#plan-count').textContent=n+' de '+proposal.length+' seleccionados';submit.disabled=n===0;
+    const checked=[...form.querySelectorAll('[name=pick]:checked')];
+    const n=checked.length;
+    const hasExc=checked.some(el=>proposal[Number(el.value)]?.tier===3);
+    planBody.querySelector('#plan-count').textContent=n+' de '+proposal.length+' seleccionados'+(hasExc?' · Incluye excepciones con alerta':'');
+    submit.className=hasExc?'warn-btn':'';
+    submit.textContent=hasExc?'Asignar con alertas':'Asignar seleccionados';
+    submit.disabled=n===0;
     form.querySelectorAll('[data-plan-day]').forEach(group=>{
      const choices=[...group.querySelectorAll('[name=pick]')],selected=choices.filter(el=>el.checked).length;
      const bulk=group.querySelector('[data-select-day]');
@@ -374,60 +550,100 @@ function openPlanModal(){
    };count();
    form.onsubmit=async e=>{
     e.preventDefault();if(planSaving)return;
-    const chosen=[...form.querySelectorAll('[name=pick]:checked')].map(el=>{const t=proposal[Number(el.value)];return {p:t.p,sec:t.sec,d:t.d,a:t.a,b:t.b}});if(!chosen.length)return;
-    planSaving=true;planBody.inert=true;planBody.setAttribute('aria-busy','true');planClose.disabled=true;
+    const chosen=[...form.querySelectorAll('[name=pick]:checked')].map(el=>{const t=proposal[Number(el.value)];return {p:t.p,sec:t.sec,d:t.d,a:t.a,b:t.b,...(t.exception?{exception:t.exception}:{})}});
+    if(!chosen.length)return;
+    planSaving=true;planBody.inert=true;planControls.inert=true;planClose.disabled=true;
     submit.textContent='Asignando…';planStatus.textContent='Guardando '+chosen.length+' turnos…';planStatus.classList.add('pending');
     try{
      const ok=await save('plan',{expected:planSnapshot,plan:chosen});
-     planBody.replaceChildren();
-     planStatus.textContent=ok?chosen.length+' turnos asignados. La nómina está actualizada.':notice.textContent+' Cierra y vuelve a generar la propuesta.';
+     if(ok)planModal.close();
+     else planStatus.textContent=notice.textContent+' Cierra y vuelve a generar la propuesta.';
     }finally{
-     planSaving=false;planBody.inert=false;planBody.removeAttribute('aria-busy');planClose.disabled=false;planStatus.classList.remove('pending');planStatus.tabIndex=-1;planStatus.focus();
+     planSaving=false;planBody.inert=false;planControls.inert=false;planClose.disabled=false;planStatus.classList.remove('pending');
     }
    };
   }catch(e){planStatus.textContent='No se pudo generar la propuesta. '+e.message}
   finally{planStatus.classList.remove('pending')}
  },0));
 }
+
+function openPlanModal(initialMode){
+ const hasCritical=auditWeek(data.state,sections(data.state)).level==='critical';
+ planMode=initialMode||(hasCritical&&data.state.shifts.length?'rebalance':'fill');
+ planFromDay=0;
+ planAllowExc=false;
+ planSnapshot=structuredClone(data.state);
+ planModal.querySelector('h2').textContent='Motor inteligente · '+weekMeta(weekStart()).label;
+ if(!planModal.open)planModal.showModal();
+ planModal.querySelector('h2').focus();
+ computePlan();
+}
+
 planClose.onclick=()=>planModal.close();
 planModal.addEventListener('cancel',e=>{if(planSaving)e.preventDefault()});
 planModal.addEventListener('close',()=>{planRun++;proposal=null;app.querySelector('[data-op=draft]')?.focus()});
 planModal.addEventListener('keydown',e=>{
  if(e.key!=='Tab')return;
- const controls=[...planModal.querySelectorAll('button:not(:disabled),input:not(:disabled),summary')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
+ const controls=[...planModal.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary')].filter(el=>el.getClientRects().length&&!el.closest('[inert]'));
  if(!controls.length){e.preventDefault();planModal.querySelector('h2').focus();return}
  const first=controls[0],last=controls.at(-1),active=document.activeElement;
  if(e.shiftKey&&(active===first||!controls.includes(active))){e.preventDefault();last.focus()}
  else if(!e.shiftKey&&(active===last||!controls.includes(active))){e.preventDefault();first.focus()}
 });
 
+async function runPngDownload(trigger){
+ if(trigger)trigger.disabled=true;
+ const label=trigger?.textContent;
+ if(trigger)trigger.textContent='Preparando PNG…';
+ try{await exportPng(data.state,weekStart());flash('PNG listo para descargar')}
+ catch(e){flash(e.message)}
+ finally{if(trigger){trigger.disabled=false;trigger.textContent=label}}
+}
+
+function showAudit(intent,opener){
+ openAuditModal({
+  state:data.state,
+  startIso:weekStart(),
+  intent,
+  opener,
+  notify:flash,
+  onPublish:silentPublish,
+  onRebalance:()=>openPlanModal('rebalance'),
+  onExportPng:()=>runPngDownload(opener),
+  onShareWhatsApp:()=>shareWeeklySchedule(data.state,weekStart(),opener,flash,{onPublish:silentPublish})
+ });
+}
+
 async function switchWeek(targetIso){
  try{data=await openRoom(targetIso);proposal=null;render();flash('Semana del '+weekMeta(targetIso).label)}
  catch(e){flash(e.message)}
 }
+
 app.onclick=e=>{
  const summary=e.target.closest('[data-staff-area] > summary');
  if(summary){e.preventDefault();openStaffModal(summary.parentElement.dataset.staffArea,day);return}
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.staffPerson){
- const person=b.dataset.staffPerson,section=b.dataset.staffSection,d=Number(b.dataset.staffDay),a=Number(b.dataset.staffA),end=Number(b.dataset.staffB);
- const available=staffingWorkers(data.state,section,d,a,end).some(x=>x.p.id===person);
- if(!available){flash('La disponibilidad cambió. Actualiza la semana.');return}
- return save('assign',{person,section,d,a,b:end});
+  const personId=b.dataset.staffPerson,section=b.dataset.staffSection,d=Number(b.dataset.staffDay),a=Number(b.dataset.staffA),end=Number(b.dataset.staffB);
+  const available=staffingWorkers(data.state,section,d,a,end).some(x=>x.p.id===personId);
+  if(!available){flash('La disponibilidad cambió. Actualiza la semana.');return}
+  return save('assign',{person:personId,section,d,a,b:end});
  }
  if(b.dataset.payrollView){payrollView=b.dataset.payrollView;render();app.querySelector('[data-payroll-view="'+payrollView+'"]')?.focus();return}
  if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
-
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
-
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
- if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+ if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}
+ const op=b.dataset.op,id=b.dataset.id;if(!op)return;
+
  if(op==='add-section-slot'){
-  const list=app.querySelector('#section .slot-list');if(!list||list.querySelectorAll('.slot-row').length>=8)return;
+  const group=b.dataset.group||'weekday';
+  const list=app.querySelector(`#section [data-slot-group="${group}"]`);
+  if(!list||list.querySelectorAll('.slot-row').length>=8)return;
   const last=list.querySelector('.slot-row:last-of-type');
   const nextA=last?Number(last.querySelector('[name=slot_b]').value):12;
-  const a=nextA>=24?12:nextA,b=Math.min(24,a+4);
-  list.querySelector('.actions').insertAdjacentHTML('beforebegin',slotRow({a,b,min:1},true));
+  const a=nextA>=24?12:nextA,endB=Math.min(24,a+4);
+  list.querySelector('.actions').insertAdjacentHTML('beforebegin',slotRow({a,b:endB,min:1},true,group));
   const dels=list.querySelectorAll('.slot-del');dels.forEach(btn=>btn.disabled=dels.length<=1);
   return;
  }
@@ -438,45 +654,106 @@ app.onclick=e=>{
   const dels=list.querySelectorAll('.slot-del');dels.forEach(btn=>btn.disabled=dels.length<=1);
   return;
  }
- if(op==='open-profile'){openProfile(id,b);return}
+ if(op==='add-section-template'){
+  const box=app.querySelector('#template-rows');
+  if(!box||box.querySelectorAll('.template-row').length>=12)return;
+  box.insertAdjacentHTML('beforeend',templateRow({name:'Turno',a:10,b:18}));
+  return;
+ }
+ if(op==='del-section-template'){b.closest('.template-row')?.remove();return}
+ if(op==='preset-kfc-templates'){
+  const box=app.querySelector('#template-rows');if(!box)return;
+  box.innerHTML=[
+   {name:'Apertura',a:7,b:15},
+   {name:'Intermedio',a:10,b:18},
+   {name:'Cierre',a:15,b:23},
+   {name:'Refuerzo noche',a:19,b:23}
+  ].map(templateRow).join('');
+  return;
+ }
+ if(op==='open-profile'){openProfile(id,b,'data');return}
+ if(op==='open-profile-leaves'){openProfile(id,b,'leaves');return}
+ if(op==='quick-open-leaves'){const sel=app.querySelector('#quick-leave-person');if(sel?.value)openProfile(sel.value,b,'leaves');return}
  if(op==='manage-users'){openUserManagement(init);return}
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));
  if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
- if(op==='leave-approve'||op==='leave-deny'){return decidePermission(id,op==='leave-approve'?'approve':'deny',b.dataset.date)}
+ if(op==='leave-approve-replan')return decidePermission(b.dataset.ids||id,'approve',b.dataset.date,true);
+ if(op==='leave-approve'||op==='leave-deny')return decidePermission(b.dataset.ids||id,op==='leave-approve'?'approve':'deny',b.dataset.date,false);
  if(op==='whatsapp-employee-access'){shareEmployeeWhatsApp(id,b);return}
  if(op==='copy-employee-access'){copyEmployeeAccess(id,b);return}
-
-
-
  if(op==='draft'){openPlanModal();return}
- if(op==='whatsapp-schedule'){shareWeeklySchedule(data.state,weekStart(),b,flash);return}
- if(op==='png'){b.disabled=true;const label=b.textContent;b.textContent='Preparando PNG…';requestAnimationFrame(()=>setTimeout(()=>exportPng(data.state,weekStart()).then(()=>flash('PNG listo para descargar')).catch(e=>flash(e.message)).finally(()=>{b.disabled=false;b.textContent=label}),0));return}
+ if(op==='open-audit'){showAudit('inspect',b);return}
+ if(op==='whatsapp-schedule'){
+  if(auditWeek(data.state,sections(data.state)).level==='critical'){showAudit('whatsapp',b);return}
+  shareWeeklySchedule(data.state,weekStart(),b,flash,{onPublish:silentPublish});
+  return;
+ }
+ if(op==='png'){
+  if(auditWeek(data.state,sections(data.state)).level==='critical'){showAudit('png',b);return}
+  runPngDownload(b);
+  return;
+ }
 
- save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});};
+ save(op,{shift:id,person:op==='offer'?document.getElementById('cand-'+id).value:undefined});
+};
+
 app.onchange=e=>{
+ if(e.target.id==='split-weekend-toggle'){
+  const wk=app.querySelector('#section [data-slot-group="weekend"]');
+  const lg=app.querySelector('#weekday-slots-legend');
+  if(wk)wk.hidden=!e.target.checked;
+  if(lg)lg.textContent=e.target.checked?'Tramos entre semana (Lunes a Jueves)':'Tramos horarios y personas mínimas';
+  return;
+ }
  if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}
  if(e.target.id==='roster-area'){rosterArea=e.target.value;render();app.querySelector('#roster-area')?.focus();return}
  if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}
  if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift();
 };
+
 app.addEventListener('keydown',e=>{
  const current=e.target.closest('[data-payroll-view]');if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
  e.preventDefault();payrollView=e.key==='Home'?'week':e.key==='End'?'day':payrollView==='week'?'day':'week';render();app.querySelector('[data-payroll-view="'+payrollView+'"]').focus();
 });
+
 app.onsubmit=async e=>{
  e.preventDefault();const f=e.target,form=new FormData(f),fields=Object.fromEntries(form);
  try{
- if(f.id==='section'){
-  const slots=[...f.querySelectorAll('.slot-row')].map(r=>({a:Number(r.querySelector('[name=slot_a]').value),b:Number(r.querySelector('[name=slot_b]').value),min:Number(r.querySelector('[name=slot_min]').value)}));
-  if(!slots.length||slots.some(sl=>sl.b<=sl.a||sl.min<1))throw Error('Revisa que cada tramo tenga salida posterior a la entrada y al menos 1 persona.');
-  return save('section',{name:fields.name,relay:fields.relay==='1',slots,a:Math.min(...slots.map(x=>x.a)),b:Math.max(...slots.map(x=>x.b)),min:Math.max(...slots.map(x=>x.min)),days:form.getAll('days').map(Number),color:fields.color});
- }
- if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
- if(f.id==='class-buffer-form')return save('settings',{classBuffer:Number(fields.classBuffer)});
- if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
+  if(f.id==='section'){
+   const readSlots=sel=>[...f.querySelectorAll(sel)].map(r=>({a:Number(r.querySelector('[name=slot_a]').value),b:Number(r.querySelector('[name=slot_b]').value),min:Number(r.querySelector('[name=slot_min]').value)}));
+   const slots=readSlots('[data-slot-group="weekday"] .slot-row');
+   const splitWk=f.querySelector('#split-weekend-toggle')?.checked;
+   const weekendSlots=splitWk?readSlots('[data-slot-group="weekend"] .slot-row'):[];
+   if(!slots.length||slots.some(sl=>sl.b<=sl.a||sl.min<1))throw Error('Revisa que cada tramo tenga salida posterior a la entrada y al menos 1 persona.');
+   if(splitWk&&(!weekendSlots.length||weekendSlots.some(sl=>sl.b<=sl.a||sl.min<1)))throw Error('Revisa los tramos de fin de semana (Vie–Dom).');
+   const templates=[...f.querySelectorAll('#template-rows .template-row')].map(r=>({name:r.querySelector('[name=tpl_name]').value.trim(),a:Number(r.querySelector('[name=tpl_a]').value),b:Number(r.querySelector('[name=tpl_b]').value)}));
+   if(templates.some(tp=>!tp.name||tp.b<=tp.a))throw Error('Revisa que cada plantilla de turno tenga nombre y salida posterior a la entrada.');
+   const allSlots=[...slots,...weekendSlots];
+   return save('section',{
+    name:fields.name,
+    relay:fields.relay==='1',
+    slots,
+    weekendSlots,
+    templates,
+    a:Math.min(...allSlots.map(x=>x.a)),
+    b:Math.max(...allSlots.map(x=>x.b)),
+    min:Math.max(...allSlots.map(x=>x.min)),
+    days:form.getAll('days').map(Number),
+    color:fields.color
+   });
+  }
+  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
+  if(f.id==='class-buffer-form')return save('settings',{
+   classBuffer:Number(fields.classBuffer),
+   exceptionMaxExtraH:Number(fields.exceptionMaxExtraH),
+   exceptionAllowExtraDay:f.elements.namedItem('exceptionAllowExtraDay').checked,
+   exceptionAllowLength:f.elements.namedItem('exceptionAllowLength').checked
+  });
+  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
  }catch(e){flash(e.message)}
 };
+
 async function employeeAccessText(id){
  const p=person(id);if(!p)throw Error('Empleado no encontrado.');
  const credential=await action('pin_info',{person:id});
@@ -495,7 +772,6 @@ async function copyEmployeeAccess(id,trigger){
 }
 async function shareEmployeeWhatsApp(id,trigger){
  if(trigger.disabled)return;
- // Open during the tap so mobile browsers retain the user activation.
  let popup;try{popup=window.open('about:blank','_blank');if(popup){popup.opener=null;popup.document.title='Preparando acceso';popup.document.body.textContent='Preparando el mensaje para WhatsApp…'}}catch{popup=null}
  const label=trigger.textContent;trigger.disabled=true;trigger.textContent='Preparando…';trigger.setAttribute('aria-busy','true');
  try{
@@ -510,10 +786,10 @@ function showAccessCopy(text,personId,whatsappUrl,opener){
  dialog.innerHTML='<h2 id="copy-access-title">Compartir acceso</h2><p>El navegador no permitió la copia automática. Puedes copiar el texto de abajo.</p><label>Datos de acceso<textarea rows="7" readonly></textarea></label><p role="status" aria-live="polite"></p><div class="actions"><button type="button" class="copy-access">Copiar texto</button><button type="button" class="soft copy-close">Cerrar</button></div>';
  const area=dialog.querySelector('textarea'),status=dialog.querySelector('[role=status]');area.value=text;
  if(whatsappUrl){
- dialog.querySelector('h2').textContent='Compartir por WhatsApp';
- dialog.querySelector('p').textContent='Pulsa Abrir WhatsApp para elegir a quién enviarle estos datos.';
- const link=document.createElement('a');link.href=whatsappUrl;link.target='_blank';link.rel='noopener noreferrer';link.className='button';link.textContent='Abrir WhatsApp';
- dialog.querySelector('.actions').prepend(link);
+  dialog.querySelector('h2').textContent='Compartir por WhatsApp';
+  dialog.querySelector('p').textContent='Pulsa Abrir WhatsApp para elegir a quién enviarle estos datos.';
+  const link=document.createElement('a');link.href=whatsappUrl;link.target='_blank';link.rel='noopener noreferrer';link.className='button';link.textContent='Abrir WhatsApp';
+  dialog.querySelector('.actions').prepend(link);
  }
  dialog.querySelector('.copy-access').onclick=async()=>{
   area.focus();area.select();

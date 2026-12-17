@@ -1321,3 +1321,51 @@ body.worker-view #mobile-menu-toggle{display:none}
  #employee-profile .classgrid td,#employee-profile .classgrid th{padding:2px;font-size:.67rem}
  #employee-profile .classgrid .class-item{overflow-wrap:anywhere}
 }
+
+/* Fases 4-7: Motor inteligente, ocupaciones fijas, estados PENDIENTE/candado, semáforo y diff */
+.checkbox-inline{display:inline-flex!important;align-items:center;gap:8px;cursor:pointer;font-size:.86rem}
+.checkbox-inline input[type=checkbox]{width:18px;height:18px;flex-shrink:0}
+.inline-picker{display:inline-flex!important;align-items:center;gap:6px;font-size:.84rem}
+.modal-checks{display:grid;gap:8px;margin:8px 0}
+.tpl-chip{font-size:.78rem;padding:4px 9px}
+.preset-bar{margin:0 0 10px}
+.emp-cell-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.pending-cell,.work.pending-cell{background:#fef3c7;border-left:5px solid #d97706!important;color:#78350f;font-weight:700}
+.pending-tag{background:#fef3c7;color:#78350f;border:1px solid #d97706;font-weight:700}
+.leave-cell{background:#ede9fe;color:#4c1d95;font-weight:600}
+.leave-cell-label{font-size:.72rem;font-weight:700;color:#5b21b6}
+.leave-tag{background:#ede9fe;color:#4c1d95;border:1px solid #a78bfa}
+.changed-cell{box-shadow:inset 0 0 0 2px #0284c7}
+.chg-mark{color:#0369a1;font-weight:800}
+.lock-mark{font-size:.74rem}
+.class-block.kind-job,.day-class.kind-job{background:#dbeafe;border-color:#3b82f6!important;color:#1e3a8a}
+.class-block.kind-personal,.day-class.kind-personal{background:#fce7f3;border-color:#db2777!important;color:#831843}
+.class-block.kind-unavailable,.day-class.kind-unavailable{background:#e2e8f0;border-color:#64748b!important;color:#1e293b}
+.diff-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin:8px 0;background:#e0f2fe;border:1px solid #7dd3fc;border-radius:9px;color:#0c4a6e;font-size:.84rem}
+.audit-pill-critical{background:#fee2e2!important;color:#991b1b!important;border:1px solid #ef4444!important}
+.audit-pill-warn{background:#fef3c7!important;color:#92400e!important;border:1px solid #f59e0b!important}
+.audit-pill-ok{background:#dcfce7!important;color:#166534!important;border:1px solid #22c55e!important}
+.plan-controls{padding:10px 22px;background:#f5f8f2;border-bottom:1px solid #d8e1d4}
+.plan-mode-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#plan-modal .plan-row.plan-row-exc{border-color:#d97706;background:#fffbeb}
+.exc-note{color:#92400e;font-weight:600}
+.plan-diff-box{background:#f0f9ff;border-color:#bae6fd}
+#audit-modal{width:min(760px,calc(100% - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid #c6d3c7;border-radius:16px;overflow:auto;overscroll-behavior:contain;color:#183e38}
+#audit-modal h1{font-size:1.25rem;margin:0 0 4px}
+.audit-body{padding:16px 22px 20px;display:grid;gap:14px}
+.audit-box{padding:10px 14px;border-radius:10px;font-size:.9rem}
+.audit-critical{background:#fee2e2;border:1px solid #ef4444;color:#7f1d1d}
+.audit-warn{background:#fffbeb;border:1px solid #f59e0b;color:#78350f}
+.audit-ok{background:#dcfce7;border:1px solid #22c55e;color:#14532d}
+.audit-section h2{margin:0 0 6px;font-size:1rem}
+.audit-list{margin:6px 0 0;padding-left:18px;display:grid;gap:5px;font-size:.85rem}
+.critical-list{color:#991b1b;font-weight:600}
+#audit-modal textarea,#schedule-share-modal textarea{width:100%;font:inherit;font-size:.83rem;padding:8px 10px;border:1px solid #aebbad;border-radius:8px;resize:vertical}
+.audit-footer{border-top:1px solid #d8e1d4;padding-top:12px}
+.profile-leaves-list{margin-top:8px}
+@media(max-width:600px){
+ .plan-controls{padding:10px 14px}
+ .plan-mode-bar .view-tabs{width:100%}.plan-mode-bar .view-tabs button{flex:1}
+ #audit-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ .audit-body{padding:14px 16px}
+}
