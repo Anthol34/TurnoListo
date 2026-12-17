@@ -155,7 +155,7 @@ dialog.onsubmit=async e=>{
  e.preventDefault();const form=e.target,fields=new FormData(form),values=Object.fromEntries(fields);
  if(working)return;
  try{
-  if(form.id==='employee')return update('employee',{id,name:values.name,contract:values.contract,skills:[...new Set([values.home,...fields.getAll('extra')])]},'Guardando empleado…');
+  if(form.id==='employee')return update('employee',{id,name:values.name,contract:values.contract,skills:[...new Set([values.home,...fields.getAll('extra')])],active:form.elements.namedItem('active')?form.elements.namedItem('active').checked:true},'Guardando empleado…');
   if(form.id==='employee-pin-form')return task('Guardando acceso…',async()=>{await action('pin_set',{person:id,pin:values.pin,active:form.active.checked});message('Acceso guardado. Las sesiones anteriores se han cerrado.')});
   if(form.id==='class-image')return task('Guardando y escaneando captura…',async()=>{await handleImage('save',values.file,id);message('Captura lista. Revisa la lectura antes de guardar las franjas.')});
   if(form.id==='admin-leave-form'){

@@ -9,14 +9,17 @@ import {
  clock,
  blocksCommitment,
  blocksTimeOff,
- sameDayConflict
+ sameDayConflict,
+ isActivePerson,
+ isDayStatus,
+ isLocalWorkShift,
+ shiftKind
 } from './week.js';
 
-// Returns uncovered sub-intervals below the configured simultaneous staffing minimum for that specific day.
 export function shortages(state,section,day){
  const bands=sectionSlots(section,day);
  const minA=Math.min(...bands.map(z=>z.a)),maxB=Math.max(...bands.map(z=>z.b));
- const shifts=state.shifts.filter(t=>!t.pending&&t.sec===section.name&&t.d===day&&t.a<maxB&&minA<t.b);
+ const shifts=state.shifts.filter(t=>isLocalWorkShift(t)&&t.sec===section.name&&t.d===day&&t.a<maxB&&minA<t.b);
  const cuts=[...new Set([...bands.flatMap(z=>[z.a,z.b]),...shifts.flatMap(t=>[Math.max(minA,t.a),Math.min(maxB,t.b)])])].sort((a,b)=>a-b);
  const runs=[];
  for(let i=0;i<cuts.length-1;i++){
@@ -33,14 +36,15 @@ export function shortages(state,section,day){
 }
 
 function orderSections(state,sections){
- const primaryCount=name=>state.people.filter(p=>p.skills[0]===name).length;
- const totalCount=name=>state.people.filter(p=>p.skills.includes(name)).length;
+ const active=state.people.filter(isActivePerson);
+ const primaryCount=name=>active.filter(p=>p.skills[0]===name).length;
+ const totalCount=name=>active.filter(p=>p.skills.includes(name)).length;
  return [...sections].sort((a,b)=>primaryCount(a.name)-primaryCount(b.name)||totalCount(a.name)-totalCount(b.name));
 }
 
-// Orders (section, day) pairs by scarcity: scarce sections and constrained days (weekends / leaves / classes) first.
 function orderSectionDays(state,sections,fromDay=0){
  const orderedSec=orderSections(state,sections);
+ const active=state.people.filter(isActivePerson);
  const tasks=[];
  for(let sIdx=0;sIdx<orderedSec.length;sIdx++){
   const area=orderedSec[sIdx];
@@ -48,12 +52,12 @@ function orderSectionDays(state,sections,fromDay=0){
    if(!area.days.includes(d))continue;
    const bands=sectionSlots(area,d);
    const reqHours=bands.reduce((n,b)=>n+(b.b-b.a)*b.min,0);
-   const freeSpecialists=state.people.filter(p=>{
+   const freeSpecialists=active.filter(p=>{
     if(p.skills[0]!==area.name)return false;
-    const fullProbe={d,a:bands[0].a,b:bands.at(-1).b};
     if(blocksTimeOff(state,p.id,{d}))return false;
     if(state.classes.some(c=>c.p===p.id&&c.d===d&&(c.b-c.a)>=8))return false;
-    return !state.shifts.some(t=>t.p===p.id&&t.d===d)||!blocksTimeOff(state,p.id,fullProbe);
+    if(state.shifts.some(t=>t.p===p.id&&t.d===d&&isDayStatus(t)))return false;
+    return !state.shifts.some(t=>t.p===p.id&&t.d===d);
    }).length;
    const isWeekend=d>=4?1:0;
    tasks.push({area,d,sIdx,scarcity:(freeSpecialists*10)-reqHours-(isWeekend*3)});
@@ -65,6 +69,13 @@ function orderSectionDays(state,sections,fromDay=0){
 function gapCandidates(draft,area,day,gap,lengths){
  const bands=sectionSlots(area,day);
  const minA=Math.min(...bands.map(z=>z.a)),maxB=Math.max(...bands.map(z=>z.b));
+ const mergedBands=[];
+ for(const z of bands.filter(z=>z.min>0).sort((x,y)=>x.a-y.a)){
+  const prev=mergedBands.at(-1);
+  if(prev&&z.a<=prev.b)prev.b=Math.max(prev.b,z.b);
+  else mergedBands.push({a:z.a,b:z.b});
+ }
+ const withinActiveBand=(a,b)=>mergedBands.some(m=>a>=m.a&&b<=m.b);
  const minLen=lengths.at(-1)||4;
  const buf=Number(draft.classBuffer||0);
  const templates=sectionTemplates(area);
@@ -72,6 +83,7 @@ function gapCandidates(draft,area,day,gap,lengths){
  const seen=new Set();
  const pushPick=(a,b,overlapScore,templateScore,templateName='')=>{
   if(a<0||b>24||b<=a)return;
+  if(overlapScore>0&&!templateName&&!withinActiveBand(a,b))return;
   const key=`${a}|${b}`;
   if(seen.has(key))return;
   seen.add(key);
@@ -85,7 +97,6 @@ function gapCandidates(draft,area,day,gap,lengths){
   picks.push({a,b,len:b-a,covered,overlapScore,templateScore,remScore,edgeScore,templateName});
  };
 
- // 1. Named shift templates configured for this section (e.g. Apertura 07-15, Intermedio 10-18, Cierre 15-23).
  for(const tp of templates){
   if(tp.a>=gap.a&&tp.b<=gap.b){
    pushPick(tp.a,tp.b,0,0,tp.name);
@@ -97,9 +108,8 @@ function gapCandidates(draft,area,day,gap,lengths){
   }
  }
 
- // 2. Exact non-overlapping shifts inside [gap.a, gap.b].
  const classEnds=draft.classes.filter(c=>c.d===day&&c.b+buf>gap.a&&c.b+buf<gap.b).map(c=>c.b+buf)
-  .concat(draft.shifts.filter(t=>!t.pending&&t.d===day&&t.b>gap.a&&t.b<gap.b).map(t=>t.b));
+  .concat(draft.shifts.filter(t=>!isDayStatus(t)&&t.d===day&&t.b>gap.a&&t.b<gap.b).map(t=>t.b));
  const halfSteps=[];
  for(let h=gap.a;h<gap.b;h+=0.5)halfSteps.push(h);
  const rawStarts=new Set([gap.a,...classEnds,...halfSteps]);
@@ -112,7 +122,6 @@ function gapCandidates(draft,area,day,gap,lengths){
   }
  }
 
- // 3. Controlled handoff overlap inside [minA, maxB] when remaining gap is shorter than contract shift length (e.g. 8h FT covering 7h tail).
  const gapLen=gap.b-gap.a;
  for(const length of lengths){
   if(length>gapLen&&length<=(maxB-minA)){
@@ -160,20 +169,20 @@ function extendAdjacentShifts(draft,tasks,plan,opts,stats,canMoveExisting=false)
   for(const {area,d:day} of tasks){
    for(const gap of shortages(draft,area,day)){
     const candidatesToExtend=draft.shifts.filter(t=>
-     !t.pending&&t.d===day&&t.sec===area.name&&
+     isLocalWorkShift(t)&&t.d===day&&t.sec===area.name&&
      (planIds.has(t.id)||(canMoveExisting&&isShiftMovable(draft,t,0)))&&
      (t.b===gap.a||t.a===gap.b)
     );
     let extended=false;
     for(const t of candidatesToExtend){
      const p=draft.people.find(x=>x.id===t.p);
-     if(!p)continue;
+     if(!p||!isActivePerson(p))continue;
      const nextA=t.a===gap.b?gap.a:t.a;
      const nextB=t.b===gap.a?gap.b:t.b;
      const probe={...t,p:'',a:nextA,b:nextB};
      if(!explainRejection(draft,p,probe,opts)){
       const withoutT={...draft,shifts:draft.shifts.filter(x=>x.id!==t.id)};
-      const updated=makeShiftRecord(withoutT,probe,p,opts);
+      const updated=makeShiftRecord(withoutT,{...t,a:nextA,b:nextB},p,opts);
       const idx=draft.shifts.findIndex(x=>x.id===t.id);
       if(idx>=0)draft.shifts[idx]=updated;
       const pIdx=plan.findIndex(x=>x.id===t.id);
@@ -191,7 +200,7 @@ function extendAdjacentShifts(draft,tasks,plan,opts,stats,canMoveExisting=false)
 
 function fillTasks(draft,tasks,plan,opts,stats){
  const baseLengths=[...new Set(Object.values(draft.rules).flatMap(rule=>rule.lengths))];
- const lengths=(opts.allowAnyLength?[...new Set([...baseLengths,8,6,5,4])]:baseLengths).sort((a,b)=>b-a);
+ const lengths=(opts.allowAnyLength?[...new Set([...baseLengths,10,8,7,6,5,4.5,4,3])]:baseLengths).sort((a,b)=>b-a);
  const buf=Number(draft.classBuffer||0);
  let progress=true;
  while(progress&&draft.shifts.length<300){
@@ -228,22 +237,76 @@ function fillTasks(draft,tasks,plan,opts,stats){
  }
 }
 
+// Sugiere turnos partidos / quebrados en el mismo día (ej. 11–14 + 15–20 = 8h en Cocina)
+// cuando dos franjas separadas del mismo día quedan descubiertas y nadie encaja de corrido.
+function trySplitShiftsForDay(draft,area,day,plan,opts,stats){
+ if(!area.relay&&area.name.toLowerCase()!=='cocina')return 0;
+ let added=0;
+ const buf=Number(draft.classBuffer||0);
+ while(draft.shifts.length<298){
+  const gaps=shortages(draft,area,day);
+  if(gaps.length<2)break;
+  let placedPair=false;
+  for(let i=0;i<gaps.length&&!placedPair;i++){
+   for(let j=i+1;j<gaps.length&&!placedPair;j++){
+    const g1=gaps[i],g2=gaps[j];
+    const breakLen=g2.a-g1.b;
+    if(breakLen<1||breakLen>8)continue;
+    const d1=g1.b-g1.a,d2=g2.b-g2.a;
+    if(d1<2||d2<2)continue;
+    const total=d1+d2;
+    if(total<4||total>10)continue;
+    const probeFirst={id:'split1',d:day,sec:area.name,a:g1.a,b:g1.b};
+    const skilled=draft.people
+     .filter(p=>isActivePerson(p)&&(opts.primaryOnly?p.skills[0]===area.name:p.skills.includes(area.name)))
+     .sort((a,b)=>(a.skills[0]===area.name?0:1)-(b.skills[0]===area.name?0:1)||hours(draft,a.id)-hours(draft,b.id));
+    for(const p of skilled){
+     const rule=ruleOf(draft,p.contract);
+     if(!opts.allowAnyLength&&!rule.lengths.includes(total))continue;
+     if(draft.shifts.some(t=>t.p===p.id&&t.d===day))continue;
+     const h=hours(draft,p.id);
+     const maxH=rule.maxH+(opts.allowExtraH||0);
+     const maxD=Math.min(7,rule.maxD+(opts.allowExtraDay?1:0));
+     const usedD=new Set(draft.shifts.filter(t=>t.p===p.id).map(t=>t.d)).size+1;
+     if(h+total>maxH||usedD>maxD)continue;
+     const probeSecond={id:'split2',d:day,sec:area.name,a:g2.a,b:g2.b};
+     if(blocksTimeOff(draft,p.id,probeFirst)||blocksTimeOff(draft,p.id,probeSecond))continue;
+     if(draft.classes.some(c=>c.p===p.id&&(blocksCommitment(c,probeFirst,buf)||blocksCommitment(c,probeSecond,buf))))continue;
+     const afterH=h+total;
+     const exc=afterH>rule.maxH?`+${afterH-rule.maxH} h extra (${afterH}/${rule.maxH} h)`:'';
+     const reason=(exc?`⚠ Excepción (${exc}) · `:'')+`Turno quebrado (${clock(g1.a)}–${clock(g1.b)} / ${clock(g2.a)}–${clock(g2.b)}) · ${afterH}/${rule.maxH} h`;
+     const s1={id:'draft-sp1-'+draft.shifts.length,d:day,sec:area.name,a:g1.a,b:g1.b,p:p.id,tier:exc?3:2,...(exc?{exception:exc}:{}),reason};
+     const s2={id:'draft-sp2-'+(draft.shifts.length+1),d:day,sec:area.name,a:g2.a,b:g2.b,p:p.id,tier:exc?3:2,...(exc?{exception:exc}:{}),reason};
+     draft.shifts.push(s1,s2);
+     plan.push(s1,s2);
+     if(stats){
+      if(exc)stats.exceptions+=2;
+      else stats.rebalanced+=1;
+     }
+     added+=2;
+     placedPair=true;
+     break;
+    }
+   }
+  }
+  if(!placedPair)break;
+ }
+ return added;
+}
+
 function isShiftMovable(state,t,fromDay=0){
- if(t.locked||t.pending||t.d<fromDay)return false;
+ if(t.locked||isDayStatus(t)||shiftKind(t)!=='shift'||t.d<fromDay)return false;
  const hasActiveReq=(state.requests||[]).some(r=>r.id===t.id&&['open','offered','accepted'].includes(r.state));
  return !hasActiveReq;
 }
 
-// Step A of Nivel 2: drop shifts that violate Nivel 0 (commitments/permissions/overlaps) or exceed contract caps,
-// and reclaim scarce specialists assigned to secondary sections when their home section needs coverage.
 function repairAndReclaim(draft,sections,fromDay,stats){
  const secMap=new Map(sections.map(s=>[s.name,s]));
- // 1. Remove movable shifts that violate Nivel 0 (commitments, approved leaves, same-day overlaps).
  const valid=[];
  for(const t of draft.shifts){
   if(!isShiftMovable(draft,t,fromDay)){valid.push(t);continue}
   const p=draft.people.find(x=>x.id===t.p);
-  if(!p||!p.skills.includes(t.sec)){stats.removedInvalid++;continue}
+  if(!p||!isActivePerson(p)||!p.skills.includes(t.sec)){stats.removedInvalid++;continue}
   const hitLeave=blocksTimeOff(draft,p.id,t);
   const hitFixed=draft.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0));
   const hitSameDay=valid.some(x=>x.p===p.id&&sameDayConflict(x,t));
@@ -252,17 +315,16 @@ function repairAndReclaim(draft,sections,fromDay,stats){
  }
  draft.shifts=valid;
 
- // 2. Trim excess movable shifts on employees exceeding maxH or maxD (e.g. Ramiro 56h / 7d -> 40h / 5d).
  for(const p of draft.people){
+  if(!isActivePerson(p))continue;
   const rule=ruleOf(draft,p.contract);
   while(true){
-   const work=draft.shifts.filter(t=>t.p===p.id&&!t.pending);
-   const h=work.reduce((n,t)=>n+t.b-t.a,0);
+   const work=draft.shifts.filter(t=>t.p===p.id&&isLocalWorkShift(t));
+   const h=hours(draft,p.id);
    const dCount=new Set(draft.shifts.filter(t=>t.p===p.id).map(t=>t.d)).size;
    if(h<=rule.maxH&&dCount<=rule.maxD)break;
    const movable=work.filter(t=>isShiftMovable(draft,t,fromDay));
    if(!movable.length)break;
-   // Drop first secondary-section shifts, or days with most alternative skilled coworkers free.
    movable.sort((a,b)=>{
     const secScoreA=a.sec!==p.skills[0]?0:1,secScoreB=b.sec!==p.skills[0]?0:1;
     if(secScoreA!==secScoreB)return secScoreA-secScoreB;
@@ -276,7 +338,6 @@ function repairAndReclaim(draft,sections,fromDay,stats){
   }
  }
 
- // 3. Reclaim specialists lent to a secondary section (e.g. Freddy in Sunday Caja) if their primary section has shortages.
  const scarceNames=orderSections(draft,sections).map(s=>s.name);
  for(const homeName of scarceNames){
   const homeSec=secMap.get(homeName);
@@ -295,16 +356,14 @@ function repairAndReclaim(draft,sections,fromDay,stats){
  }
 }
 
-// Step B of Nivel 2: Local search (Day-Off Swap & Same-Day Band Swap, up to 2 hops) to cover shortages without breaking rules.
 function tryResolveGapBySwap(draft,secMap,area,day,gap,lengths,fromDay,depth=0){
  const buf=Number(draft.classBuffer||0);
  const picks=gapCandidates(draft,area,day,gap,lengths);
- const skilled=draft.people.filter(p=>p.skills.includes(area.name))
+ const skilled=draft.people.filter(p=>isActivePerson(p)&&p.skills.includes(area.name))
   .sort((a,b)=>(a.skills[0]===area.name?0:1)-(b.skills[0]===area.name?0:1));
 
  for(const pick of picks){
   const targetShift={id:'swap-'+draft.shifts.length+'-'+depth,d:day,sec:area.name,a:pick.a,b:pick.b};
-
   const direct=candidates(draft,targetShift,null,{onePerDay:true,classBuffer:buf})[0];
   if(direct){
    const placed=makeShiftRecord(draft,targetShift,direct,{rebalanced:true},pick);
@@ -387,13 +446,13 @@ function summarizeUncovered(draft,area,day,gap,lengths){
  const dur=lengths.find(l=>gap.a+l<=gap.b)||lengths.at(-1)||4;
  const probe={id:'probe',d:day,sec:area.name,a:gap.a,b:Math.min(24,gap.a+dur)};
  const counts={same_day:0,class:0,buffer:0,time_off:0,maxH:0,maxD:0,shift:0,length:0};
- const skilled=draft.people.filter(p=>p.skills.includes(area.name));
+ const skilled=draft.people.filter(p=>isActivePerson(p)&&p.skills.includes(area.name));
  for(const p of skilled){
   const why=explainRejection(draft,p,probe,{onePerDay:true});
   if(why&&why in counts)counts[why]++;
  }
  const labels=[];
- if(counts.same_day)labels.push(`${counts.same_day} ya con turno ese día`);
+ if(counts.same_day)labels.push(`${counts.same_day} ya con turno o evento ese día`);
  if(counts.class+counts.buffer)labels.push(`${counts.class+counts.buffer} con ocupación fija`);
  if(counts.time_off)labels.push(`${counts.time_off} con permiso`);
  if(counts.maxH+counts.maxD)labels.push(`${counts.maxH+counts.maxD} al límite de horas/días`);
@@ -406,6 +465,7 @@ export function dailyPlan(state,sections,day,opts={}){
  const tasks=orderSectionDays(draft,sections,day).filter(t=>t.d===day);
  fillTasks(draft,tasks,plan,{onePerDay:true,primaryOnly:true},{});
  fillTasks(draft,tasks,plan,{onePerDay:true,primaryOnly:false},{});
+ for(const {area,d} of tasks)trySplitShiftsForDay(draft,area,d,plan,{primaryOnly:true},{});
  if(opts.allowExceptions){
   const allowExtraH=Number(state.exceptionMaxExtraH??4);
   if(allowExtraH>0||state.exceptionAllowExtraDay||state.exceptionAllowLength!==false){
@@ -423,7 +483,7 @@ export function dailyPlan(state,sections,day,opts={}){
 
 export function explainWeeklyPlan(state,sections,options={}){
  const {
-  mode='fill', // 'fill' | 'rebalance'
+  mode='fill',
   fromDay=0,
   allowExceptions=false
  }=options;
@@ -446,19 +506,20 @@ export function explainWeeklyPlan(state,sections,options={}){
 
  const tasks=orderSectionDays(draft,sections,fromDay);
 
- // Nivel 1: Specialists first across most-constrained section-days, then cross-trained backups.
+ // Nivel 1: Especialistas primero por escasez, luego polivalentes y turnos quebrados en relevo.
  fillTasks(draft,tasks,plan,{onePerDay:true,primaryOnly:true},stats);
  fillTasks(draft,tasks,plan,{onePerDay:true,primaryOnly:false},stats);
+ for(const {area,d} of tasks)trySplitShiftsForDay(draft,area,d,plan,{primaryOnly:true},stats);
 
- // Nivel 2: Multi-person day-off & band swap search when in rebalance mode.
+ // Nivel 2: Intercambios de días libres / franjas entre compañeros.
  if(mode==='rebalance'){
   runSwapPass(draft,sections,tasks,fromDay,stats);
-  // Second clean fill pass in case swaps opened clean slots.
   fillTasks(draft,tasks,plan,{onePerDay:true,primaryOnly:true},stats);
   fillTasks(draft,tasks,plan,{onePerDay:true,primaryOnly:false},stats);
+  for(const {area,d} of tasks)trySplitShiftsForDay(draft,area,d,plan,{primaryOnly:true},stats);
  }
 
- // Nivel 3: Controlled exceptions with explicit warning tags when requested.
+ // Nivel 3: Excepciones controladas con alerta explícita.
  if(allowExceptions){
   const allowExtraH=Number(state.exceptionMaxExtraH??4);
   const allowExtraDay=Boolean(state.exceptionAllowExtraDay);
@@ -470,6 +531,7 @@ export function explainWeeklyPlan(state,sections,options={}){
    fillTasks(draft,tasks,plan,excPrimary,stats);
    extendAdjacentShifts(draft,tasks,plan,excAny,stats,mode==='rebalance');
    fillTasks(draft,tasks,plan,excAny,stats);
+   for(const {area,d} of tasks)trySplitShiftsForDay(draft,area,d,plan,{primaryOnly:false,allowExtraH,allowExtraDay,allowAnyLength},stats);
   }
  }
 

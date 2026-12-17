@@ -4,13 +4,31 @@ import {hasWorkerSession,showWorker} from './worker.js';
 import {showLogin,renderAccountButton,openUserManagement} from './account.js';
 import {explainWeeklyPlan} from '../domain/planner.js';
 import {auditWeek,diffSchedules} from '../domain/audit.js';
-import {roster,dayTimeline,exportPng,staffing,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
+import {kfcSectionPresets,inferSectionsFromWeek,parseExcelSchedule} from '../domain/import.js';
+import {roster,dayTimeline,exportPng,staffingWorkers,sections,weekMeta,shiftIso,sectionColor} from './roster.js';
 import {sectionForm,slotRow,templateRow,contractOrder,contractLabels} from './manage.js';
-import {days,clock,hours,candidates,overlaps,sameDayConflict,blocksCommitment,blocksTimeOff,commitmentLabel,sectionTemplates,shiftLabel} from '../domain/week.js';
+import {
+ days,
+ clock,
+ hours,
+ candidates,
+ sameDayConflict,
+ blocksCommitment,
+ blocksTimeOff,
+ commitmentLabel,
+ sectionTemplates,
+ shiftLabel,
+ shiftKind,
+ isDayStatus,
+ isActivePerson,
+ dayStatuses,
+ defaultCreditH,
+ recentShiftsForPerson
+} from '../domain/week.js';
 import {openRoom,action,weekStart,hasSession,currentAccount} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),modal=document.querySelector('#shift-modal');
-let proposal=null,rosterArea='',payrollView='week';
+let proposal=null,rosterArea='',payrollView='week',showArchived=false;
 let sectionId='';
 let data,tab='Nómina',day=4,busy=false,timer;
 const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
@@ -23,6 +41,15 @@ const button=(op,label,id='',soft=false)=>`<button type="button" data-op="${op}"
 const slot=t=>`${days[t.d]} · ${shiftLabel(t)}`;
 function flash(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',6500)}
 function title(h,sub,tag){return `<section class="hero"><div><small>Semana del ${weekMeta(weekStart()).label}</small><h1>${h}</h1><p>${sub}</p></div><div class="ticket">${tag}</div></section>`}
+function attachLightDismiss(dialog){
+ if(dialog&&!('closedBy' in HTMLDialogElement.prototype)){
+  dialog.addEventListener('click',e=>{
+   if(e.target!==dialog)return;
+   const r=dialog.getBoundingClientRect();
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+  });
+ }
+}
 
 function groupLeaveRequests(requests){
  const sorted=[...requests].filter(r=>r.state!=='cancelled').sort((a,b)=>
@@ -49,18 +76,19 @@ function formatDateRange(startIso,endIso){
 }
 
 function permissionCards(){
+ const activePeople=data.state.people.filter(isActivePerson);
  const groups=groupLeaveRequests(data.leave_requests||[]);
- const quickBtn=data.state.people.length?`<div class="line"><h2>Permisos puntuales (1 o varios días)</h2><div class="actions"><label class="inline-picker">Registrar permiso a <select id="quick-leave-person">${opts(data.state.people.map(p=>[p.id,p.name]))}</select></label><button type="button" class="soft" data-op="quick-open-leaves">+ Nuevo permiso</button></div></div>`:'<h2>Permisos puntuales</h2>';
- if(!groups.length)return `<section class="panel">${quickBtn}<p class="muted">Sin permisos solicitados o registrados.</p></section>`;
+ const quickBtn=activePeople.length?`<div class="line"><h2>Permisos y ausencias (1 o varios días)</h2><div class="actions"><label class="inline-picker">Registrar a <select id="quick-leave-person">${opts(activePeople.map(p=>[p.id,p.name]))}</select></label><button type="button" data-op="quick-open-leaves">+ Nuevo permiso</button></div></div>`:'<h2>Permisos y ausencias</h2>';
+ if(!groups.length)return `<section class="panel">${quickBtn}<p class="muted">Sin permisos pendientes o registrados. Los días puntuales también se pueden marcar directo como VACACIONES, CUMPLEAÑOS o PERMISO desde Nómina.</p></section>`;
  const states={pending:'Por revisar',covering:'Buscando relevo',approved:'Aprobado',denied:'Denegado'};
  return quickBtn+'<section class="grid">'+groups.map(g=>{
   const span=g.a!=null?`${clock(Number(g.a))}–${clock(Number(g.b))}`:'Todo el día';
   const idsCsv=g.ids.join(',');
   return '<article class="card"><div class="line"><h3>'+safe(name(g.person))+'</h3>'+badge(states[g.state]||g.state,g.state==='pending'||g.state==='covering')+'</div><p><strong>'+safe(formatDateRange(g.startDay,g.endDay))+'</strong> · '+safe(span)+'</p>'+(g.reason?'<p>'+safe(g.reason)+'</p>':'')+
    (g.state==='pending'
-    ?'<p class="muted">Puedes liberar sus turnos para que el motor reacomode al equipo, o abrir solicitudes individuales de relevo.</p><div class="actions"><button type="button" data-op="leave-approve-replan" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Aprobar y reacomodar</button><button type="button" class="soft" data-op="leave-approve" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Pedir relevo</button><button type="button" class="soft" data-op="leave-deny" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Denegar</button></div>'
+    ?'<div class="actions"><button type="button" data-op="leave-approve-replan" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Aprobar y liberar días</button><button type="button" class="soft" data-op="leave-deny" data-ids="'+safe(idsCsv)+'" data-date="'+safe(g.startDay)+'">Denegar</button></div>'+(data.state.published_shifts?`<div class="actions"><button type="button" class="soft" data-op="leave-approve" data-ids="${safe(idsCsv)}" data-date="${safe(g.startDay)}">Mantener turno y buscar relevo</button></div>`:'')
     :g.state==='covering'
-     ?'<p class="muted">Esperando aceptación de relevos.</p>'
+     ?'<p class="muted">Esperando aceptación del relevo.</p>'
      :'<div class="actions"><button type="button" class="soft" data-op="open-profile-leaves" data-id="'+safe(g.person)+'">Gestionar en ficha</button></div>')+
    '</article>';
  }).join('')+'</section>';
@@ -81,7 +109,7 @@ async function decidePermission(idsCsv,decision,date,clearShifts=false){
 function coverage(){
  const s=data.state,active=s.requests.filter(r=>['open','offered'].includes(r.state));
  const pendGroups=groupLeaveRequests((data.leave_requests||[]).filter(r=>r.state==='pending')).length;
- return title('Coberturas','Gestiona permisos de uno o varios días, relevos puntuales y dotación por tramo.',(active.length+pendGroups)+' pendientes')+
+ return title('Coberturas','Gestiona permisos, ausencias y relevos sin duplicar la pantalla de Nómina.',(active.length+pendGroups)+' pendientes')+
   permissionCards()+
   (s.requests.length?'<h2>Relevos de turnos en curso</h2>':'')+
   '<section class="grid">'+
@@ -95,26 +123,17 @@ function coverage(){
     body+=' '+button('deny','Denegar relevo',t.id,true);
    }
    const status={open:'Por cubrir',offered:'Esperando respuesta',accepted:'Cobertura confirmada',denied:'Permiso denegado'}[r.state];
-   return `<article class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h2>${safe(name(r.owner))} pide relevo</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p><span class="pill sec-badge">${safe(t.sec)}</span> · ${t.pending?'PENDIENTE':(t.b-t.a)+' horas'}${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
-  }).join('')+'</section><section class="panel"><div class="line"><h2>Dotación del '+days[day].toLowerCase()+'</h2><label>Día<select id="day">'+opts(days.map((n,i)=>[i,n]),day)+'</select></label></div>'+staffing(s,day)+'</section>'+button('read','Actualizar','',true);
+   return `<article class="card sec-card" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h2>${safe(name(r.owner))} pide relevo</h2>${badge(status,open||offered)}</div><div class="slot">${slot(t)}</div><p><span class="pill sec-badge">${safe(t.sec)}</span> · ${isDayStatus(t)?'Día especial':(t.b-t.a)+' horas'}${r.to?' · '+(offered?'Propuesta a ':'Cubre ')+safe(name(r.to)):''}</p>${body}</article>`;
+  }).join('')+'</section>'+button('read','Actualizar','',true);
 }
 
 function daily(){
- const s=data.state,all=s.shifts.filter(t=>t.d===day).sort((a,b)=>(a.pending?1:0)-(b.pending?1:0)||a.a-b.a),w=weekMeta(weekStart());
+ const s=data.state,all=s.shifts.filter(t=>t.d===day).sort((a,b)=>(isDayStatus(a)?1:0)-(isDayStatus(b)?1:0)||a.a-b.a),w=weekMeta(weekStart());
  return dayTimeline(s,day,rosterArea,w.startIso)+
-  `<details class="panel"><summary>Resumen en tarjetas del ${days[day].toLowerCase()} (${all.length} turnos)</summary><section class="side grid">`+(all.map(t=>{
-   const conflict=s.classes.some(c=>c.p===t.p&&blocksCommitment(c,t,0))||blocksTimeOff(s,t.p,t);
-   return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(shiftLabel(t),t.pending)}</div><p>${t.locked?'🔒 ':''}${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce fijo / permiso</span>':''}</div>`;
-  }).join('')||'<p>Sin turnos este día.</p>')+'</section></details>'+
-  `<details class="panel"><summary>Añadir turno puntual</summary><form id="assign"><div class="filters"><label>Sección<select name="section">${opts(sections(s).map(x=>[x.name,x.name]))}</select></label><label>Desde<select name="a">${opts(halfHours(6,23.5),12)}</select></label><label>Hasta<select name="b">${opts(halfHours(6.5,24),16)}</select></label><label>Trabajador<select name="person"></select></label></div><button>Asignar turno</button></form></details>`;
-}
-
-function suggestShift(){
- const f=document.querySelector('#assign');if(!f)return;
- const t={id:'new',sec:f.section.value,d:day,a:Number(f.a.value),b:Number(f.b.value)};
- const people=candidates(data.state,t);
- f.person.innerHTML=opts(people.map(x=>[x.id,x.name]))||'<option value="">Nadie disponible</option>';
- f.querySelector('button').disabled=!people.length;
+  `<details class="panel"><summary>Resumen del ${days[day].toLowerCase()} (${all.length} registros)</summary><section class="side grid">`+(all.map(t=>{
+   const conflict=s.classes.some(c=>c.p===t.p&&blocksCommitment(c,t,0))||(!['vacaciones','cumpleanos','paseo','permiso'].includes(shiftKind(t))&&blocksTimeOff(s,t.p,t));
+   return `<div class="card ${conflict?'conflict-card':'sec-card'}" style="--sec:${safe(sectionColor(s,t.sec))}"><div class="line"><h3 class="pill sec-badge">${safe(t.sec)}</h3>${badge(shiftLabel(t),isDayStatus(t))}</div><p>${t.locked?'🔒 ':''}${safe(name(t.p))}</p>${conflict?'<span class="pill conflict-tag">⚠ Cruce fijo / permiso</span>':''}</div>`;
+  }).join('')||'<p>Sin registros este día.</p>')+'</section></details>';
 }
 
 function statusIcon(ok){
@@ -125,19 +144,21 @@ function statusIcon(ok){
 
 function team(){
  const s=data.state;
- const rows=s.people.map(p=>{
+ const archivedCount=s.people.filter(p=>!isActivePerson(p)).length;
+ const visiblePeople=showArchived?s.people:s.people.filter(isActivePerson);
+ const rows=visiblePeople.map(p=>{
   const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
-  const hasConflict=work.some(t=>s.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0))||blocksTimeOff(s,p.id,t));
-  const hasPend=work.some(t=>t.pending);
-  const ok=!employeeNeedsReview(s,p);
+  const hasConflict=work.some(t=>s.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0))||(!['vacaciones','cumpleanos','paseo','permiso'].includes(shiftKind(t))&&blocksTimeOff(s,p.id,t)));
+  const hasPend=work.some(t=>shiftKind(t)==='pendiente');
+  const ok=!isActivePerson(p)||!employeeNeedsReview(s,p);
   const skillTags=p.skills.map(sk=>`<span class="pill sec-badge" style="--sec:${safe(sectionColor(s,sk))}">${safe(sk)}</span>`).join(' ');
   const fixedCount=s.classes.filter(c=>c.p===p.id).length;
   const leaveCount=(s.time_off||[]).filter(x=>x.p===p.id).length;
-  const metaPills=(fixedCount?`<span class="pill class-tag">${fixedCount} ocup. fija${fixedCount===1?'':'s'}</span>`:'')+(leaveCount?`<span class="pill leave-tag">${leaveCount} permiso${leaveCount===1?'':'s'}</span>`:'')+(hasPend?'<span class="pill pending-tag">PENDIENTE</span>':'');
-  const alerts=(h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(d>r.maxD?`<span class="over-tag">${d}/${r.maxD} días</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce fijo/permiso</span>':'');
-  return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong>'+statusIcon(ok)+'</div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(metaPills?'<div class="skills-row">'+metaPills+'</div>':'')+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('open-profile','Ficha',p.id,true)+button('open-profile-leaves','Permiso',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
+  const metaPills=(!isActivePerson(p)?'<span class="pill off-tag">Archivado</span>':'')+(fixedCount?`<span class="pill class-tag">${fixedCount} ocup. fija${fixedCount===1?'':'s'}</span>`:'')+(leaveCount?`<span class="pill leave-tag">${leaveCount} permiso${leaveCount===1?'':'s'}</span>`:'')+(hasPend?'<span class="pill pending-tag">PENDIENTE</span>':'');
+  const alerts=isActivePerson(p)?((h>r.maxH?`<span class="over-tag">+${h-r.maxH}h sobre regla</span>`:'')+(d>r.maxD?`<span class="over-tag">${d}/${r.maxD} días</span>`:'')+(hasConflict?'<span class="pill conflict-tag">⚠ Cruce fijo/permiso</span>':'')):'';
+  return '<article class="card person-card '+(hasConflict?'conflict-card':'sec-card')+(!isActivePerson(p)?' person-archived':'')+'" style="--sec:'+safe(sectionColor(s,p.skills[0]))+'"><div class="line"><strong>'+safe(p.name)+'</strong><span class="actions order-btns"><button type="button" class="soft move-btn" data-move-person="'+safe(p.id)+'" data-dir="-1" title="Subir en nómina" aria-label="Subir a '+safe(p.name)+'">↑</button><button type="button" class="soft move-btn" data-move-person="'+safe(p.id)+'" data-dir="1" title="Bajar en nómina" aria-label="Bajar a '+safe(p.name)+'">↓</button>'+statusIcon(ok)+'</span></div><div class="skills-row">'+skillTags+'</div><p>'+(contractLabels[p.contract]||p.contract)+' · '+h+' / '+r.maxH+' h · '+d+' días</p>'+(metaPills?'<div class="skills-row">'+metaPills+'</div>':'')+(alerts?'<div class="skills-row">'+alerts+'</div>':'')+'<div class="actions">'+button('open-profile','Ficha',p.id,true)+button('open-profile-leaves','Permiso',p.id,true)+button('whatsapp-employee-access','WhatsApp',p.id,true)+'</div></article>';
  });
- return title('Equipo','Datos, ocupaciones fijas, permisos y acceso de cada persona.',s.people.length+' personas')+'<div class="actions team-toolbar">'+button('open-profile','Añadir empleado','',false)+'</div><section class="grid people-grid">'+rows.join('')+'</section>';
+ return title('Equipo','Datos, ocupaciones fijas, orden en nómina y empleados activos.',visiblePeople.length+' mostrados')+'<div class="actions team-toolbar">'+button('open-profile','Añadir empleado','',false)+(archivedCount?`<label class="checkbox-inline"><input type="checkbox" id="toggle-archived" ${showArchived?'checked':''}> Mostrar archivados (${archivedCount})</label>`:'')+'</div><section class="grid people-grid">'+rows.join('')+'</section>';
 }
 
 function rules(){
@@ -145,8 +166,10 @@ function rules(){
  const extraH=Number(data.state.exceptionMaxExtraH??4);
  const extraD=Boolean(data.state.exceptionAllowExtraDay);
  const extraLen=data.state.exceptionAllowLength!==false;
- return `<form id="class-buffer-form" class="panel"><h2>Motor inteligente y nivel de excepciones</h2><p>Configura el margen frente a ocupaciones fijas y qué excepciones controladas con alerta puede proponer el motor cuando falte personal.</p><div class="filters"><label>Margen con clases / otro trabajo<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label><label>Tope de horas extra en Nivel 3<select name="exceptionMaxExtraH">${[[0,'0 h (estricto, sin horas extra)'],[2,'+2 h con alerta'],[4,'+4 h con alerta (recomendado · ej. 24 h en 50%)'],[6,'+6 h con alerta'],[8,'+8 h con alerta'],[12,'+12 h con alerta']].map(([v,l])=>`<option value="${v}" ${extraH===v?'selected':''}>${l}</option>`).join('')}</select></label></div><div class="filters"><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowLength" ${extraLen?'checked':''}> Permitir duraciones flexibles (4 a 10 h) en Nivel 3</label><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowExtraDay" ${extraD?'checked':''}> Permitir +1 día adicional como último recurso en Nivel 3</label></div><button>Guardar ajustes del motor</button></form>`+
-  '<h2>Reglas de jornada</h2><p>El motor prioriza cumplir exactamente estos rangos (Niveles 1 y 2) antes de sugerir excepciones (Nivel 3).</p>'+contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h2>${contractLabels[key]}</h2><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (h)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar reglas</button></form>`}).join('');
+ return `<details class="panel advanced-box"><summary>Reglas de jornada y ajustes avanzados del motor (Margen ${buf*60} min · Tope excepción +${extraH} h)</summary><div class="advanced-inner">`+
+  `<form id="class-buffer-form" class="panel"><h3>Comportamiento del motor inteligente</h3><div class="filters"><label>Margen frente a clases / otro trabajo<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label><label>Tope de horas extra (Nivel 3)<select name="exceptionMaxExtraH">${[[0,'0 h (sin horas extra)'],[2,'+2 h con alerta'],[4,'+4 h con alerta (recomendado · ej. 24 h en 50%)'],[6,'+6 h con alerta'],[8,'+8 h con alerta'],[12,'+12 h con alerta']].map(([v,l])=>`<option value="${v}" ${extraH===v?'selected':''}>${l}</option>`).join('')}</select></label></div><div class="filters"><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowLength" ${extraLen?'checked':''}> Permitir duraciones flexibles (3 a 10 h, incl. 4.5 h) en Nivel 3</label><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowExtraDay" ${extraD?'checked':''}> Permitir +1 día adicional como último recurso en Nivel 3</label></div><button>Guardar ajustes del motor</button></form>`+
+  contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h3>${contractLabels[key]}</h3><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (ej. 4, 4.5, 5, 6, 8)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar ${contractLabels[key]}</button></form>`}).join('')+
+  '</div></details>';
 }
 
 function payroll(){
@@ -155,7 +178,7 @@ function payroll(){
 }
 
 function configuration(){
- return title('Configuración','Dotación por día, plantillas de turno, motor inteligente y reglas de jornada.','Local')+
+ return title('Configuración','Aprende la dotación desde una semana armada, usa plantillas del local o ajusta detalles avanzados.','Local')+
   (currentAccount()?.role==='admin'?'<section class="panel"><div class="line"><div><h2>Usuarios encargados</h2><p class="muted">Crea cuentas y administra sus accesos al local.</p></div>'+button('manage-users','Gestionar usuarios','',true)+'</div></section>':'')+
   sectionForm(data.state,sectionId)+rules();
 }
@@ -174,9 +197,15 @@ function openProfile(id,opener,initialTab='data'){
 }
 
 function employeeNeedsReview(s,p){
- const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id),d=new Set(work.map(t=>t.d)).size;
- if(work.some(t=>t.pending||s.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0))||blocksTimeOff(s,p.id,t)))return true;
- return h<r.minH||h>r.maxH||d<r.minD||d>r.maxD||work.some(t=>!t.pending&&!r.lengths.includes(t.b-t.a));
+ if(!isActivePerson(p))return false;
+ const work=s.shifts.filter(t=>t.p===p.id),r=ruleOf(s,p.contract),h=hours(s,p.id);
+ const activeDays=new Set(work.filter(t=>!['pendiente','vacaciones','cumpleanos','paseo','permiso'].includes(shiftKind(t))).map(t=>t.d)).size;
+ if(work.some(t=>shiftKind(t)==='pendiente'||s.classes.some(c=>c.p===p.id&&blocksCommitment(c,t,0))||(!['vacaciones','cumpleanos','paseo','permiso'].includes(shiftKind(t))&&blocksTimeOff(s,p.id,t))))return true;
+ return h<r.minH||h>r.maxH||activeDays>r.maxD||work.some(t=>{
+  if(isDayStatus(t))return false;
+  const sameDayTotal=work.filter(x=>x.d===t.d&&!isDayStatus(x)).reduce((n,x)=>n+(x.b-x.a),0);
+  return !r.lengths.includes(t.b-t.a)&&!r.lengths.includes(sameDayTotal);
+ });
 }
 
 function navTab(label){
@@ -240,10 +269,10 @@ function render(){
  const screens={Nómina:payroll,Coberturas:coverage,Equipo:team,Configuración:configuration};
  renderAccountButton(init);
  const weekNav=`<div class="week-nav" role="group" aria-label="Cambiar semana"><button type="button" class="soft" data-op="prev-week" aria-label="Semana anterior">‹</button><span>${safe(w.label)}</span><button type="button" class="soft" data-op="next-week" aria-label="Semana siguiente">›</button></div>`;
- app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();suggestShift();
+ app.innerHTML='<div class="mobile-section-bar"><strong>'+safe(tab)+'</strong>'+weekNav+'</div><nav class="desktop-nav" aria-label="Secciones">'+Object.keys(screens).map(navTab).join('')+weekNav+'</nav>'+screens[tab]();
  mobileMenu.querySelector('nav').innerHTML=Object.keys(screens).map(drawerTab).join('');
  menuButton.disabled=false;
- const alertCount=data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+(data.leave_requests||[]).filter(r=>r.state==='pending').length+data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length;
+ const alertCount=data.state.requests.filter(r=>['open','offered'].includes(r.state)).length+groupLeaveRequests((data.leave_requests||[]).filter(r=>r.state==='pending')).length+data.state.people.filter(p=>employeeNeedsReview(data.state,p)).length;
  menuButton.querySelector('.mobile-menu-dot').hidden=alertCount===0;
  menuButton.setAttribute('aria-label','Abrir menú de secciones'+(alertCount?', '+alertCount+' avisos pendientes':''));
  app.querySelectorAll('[data-staff-area]').forEach(el=>{el.open=false;const summary=el.querySelector('summary');summary.setAttribute('aria-haspopup','dialog');summary.setAttribute('aria-controls','staff-modal')});
@@ -252,12 +281,12 @@ function render(){
 async function save(op,args={}){
  if(busy)return;busy=true;
  const trigger=document.activeElement?.closest('button'),old=trigger?.textContent;
- const label=({read:'Actualizando la semana…',plan:'Asignando turnos…',replan:'Aplicando reacomodo…',offer:'Enviando propuesta…',classes:'Guardando ocupaciones…',copy_week:'Copiando semana anterior…',publish_week:'Guardando versión enviada…'})[op]||'Guardando cambios…';
+ const label=({read:'Actualizando…',plan:'Asignando turnos…',replan:'Aplicando reacomodo…',set_person_days:'Guardando días…',day_event:'Aplicando evento…',import_week:'Importando semana…',batch_sections:'Guardando dotación…',reorder_people:'Guardando orden…',offer:'Enviando propuesta…',classes:'Guardando ocupaciones…',copy_week:'Copiando semana…',publish_week:'Guardando versión enviada…'})[op]||'Guardando cambios…';
  clearTimeout(timer);notice.textContent=label;notice.classList.add('pending');app.setAttribute('aria-busy','true');app.inert=true;
  if(trigger){trigger.textContent=label;trigger.disabled=true}
  try{
   data=await action(op,args);proposal=null;render();
-  flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):op==='replan'?'Reacomodo semanal aplicado':op==='copy_week'?'Turnos copiados de la semana anterior':op==='publish_week'?'Versión publicada guardada':'Cambio guardado');
+  flash(op==='read'?'Semana actualizada':op==='plan'?(args.plan.length===1?'1 turno asignado':args.plan.length+' turnos asignados'):op==='replan'?'Reacomodo semanal aplicado':op==='set_person_days'?'Horario guardado':op==='day_event'?'Evento aplicado':op==='import_week'?'Semana importada correctamente':op==='batch_sections'?'Dotación actualizada':op==='copy_week'?'Turnos base copiados de la semana anterior':op==='publish_week'?'Versión publicada guardada':'Cambio guardado');
   return true;
  }catch(e){flash(e.message);if(op==='plan'||op==='replan'){proposal=null;render()}return false}
  finally{busy=false;app.inert=false;app.removeAttribute('aria-busy');notice.classList.remove('pending');if(trigger?.isConnected){trigger.textContent=old;trigger.disabled=false}}
@@ -270,39 +299,112 @@ async function silentPublish(){
 
 function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h,clock(h)]);return out}
 
-function openShiftModal(pid,d,editId,startHint){
+// Modal unificado y rápido de celda: soporta turno normal, turno quebrado (2 tramos),
+// estados reales (VACACIONES, CUMPLEAÑOS, PASEO, OFICINA, TEJEDORA, OTRO LOCAL, PENDIENTE) y aplicación a múltiples días en 1 clic.
+function openShiftModal(pid,d,_unusedEditId,startHint){
  const s=data.state,p=person(pid);if(!p)return;
  const r=ruleOf(s,p.contract),skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
  const dayLeaves=(s.time_off||[]).filter(x=>x.p===pid&&x.d===d);
- const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>(x.pending?1:0)-(y.pending?1:0)||x.a-y.a);
- if(editId===undefined&&startHint===undefined&&dayShifts.length)editId=dayShifts[0].id;
- const editing=editId?dayShifts.find(t=>t.id===editId):null;
- const dur0=r.lengths[0]||8;
- let defaultA=editing&&!editing.pending?editing.a:(startHint!==undefined?startHint:12);
- if((!editing||editing.pending)&&startHint===undefined&&(dayShifts.length||dayClasses.length)){
-  const order=[...Array.from({length:Math.max(0,(24-dur0-12)*2+1)},(_,i)=>12+i*0.5),...Array.from({length:10},(_,i)=>7+i*0.5)];
-  for(const h of order){
-   if(h+dur0>24)continue;
-   const probe={d,a:h,b:h+dur0};
-   if(!dayShifts.some(x=>sameDayConflict(x,probe))&&!dayClasses.some(c=>blocksCommitment(c,probe,0))){defaultA=h;break}
-  }
+ const dayShifts=s.shifts.filter(t=>t.p===pid&&t.d===d).sort((x,y)=>(isDayStatus(x)?1:0)-(isDayStatus(y)?1:0)||x.a-y.a);
+
+ const first=dayShifts[0]||null;
+ const firstKind=first?shiftKind(first):'shift';
+ let initialMode='single';
+ if(startHint===undefined){
+  if(dayShifts.length>=2&&!dayShifts.some(isDayStatus))initialMode='split';
+  else if(first&&(isDayStatus(first)||firstKind==='otro_local'))initialMode='status';
  }
- const defaultB=editing&&!editing.pending?editing.b:Math.min(24,defaultA+dur0);
- const existingHtml=dayShifts.length?`<div class="modal-shifts">${dayShifts.map(t=>`<div class="line row"><span>${t.locked?'🔒 ':''}${safe(shiftLabel(t))} · ${safe(t.sec)}</span><span class="actions">${editing?.id===t.id?'<small class="muted">Editando</small>':`<button type="button" class="soft" data-edit-shift="${safe(t.id)}">Editar</button>`}<button type="button" class="soft danger" data-del-shift="${safe(t.id)}">Quitar</button></span></div>`).join('')}</div>`:'';
+
+ const recents=recentShiftsForPerson(s,pid,4);
+ const defaultA=first&&!isDayStatus(first)?first.a:(startHint!==undefined?startHint:(recents[0]?.a??12));
+ const defaultB=first&&!isDayStatus(first)?first.b:Math.min(24,defaultA+(recents[0]?(recents[0].b-recents[0].a):(r.lengths[0]||4)));
+ const s1=dayShifts[0]&&!isDayStatus(dayShifts[0])?dayShifts[0]:{a:11,b:14};
+ const s2=dayShifts[1]&&!isDayStatus(dayShifts[1])?dayShifts[1]:{a:15,b:20};
+ const defCredit=defaultCreditH(p.contract);
+ const curStatusKind=(firstKind!=='shift'?firstKind:'vacaciones');
+ const statusOpts=Object.entries(dayStatuses).filter(([k])=>k!=='shift').map(([k,v])=>[k,v.label]);
+ const lockedInit=dayShifts.some(t=>t.locked);
+ const noteInit=first?.note||'';
+
  const fixedInfo=dayClasses.length?`<p class="danger">Ocupaciones hoy: ${dayClasses.map(c=>`${safe(commitmentLabel(c))} (${clock(c.a)}–${clock(c.b)})`).join(', ')}</p>`:'';
  const leaveInfo=dayLeaves.length?`<p class="danger">Permiso registrado: ${dayLeaves.map(l=>l.a!=null?`${clock(Number(l.a))}–${clock(Number(l.b))}`:'Todo el día').join(', ')}</p>`:'';
 
- modal.innerHTML=`<form id="modal-assign" method="dialog"><h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1><p class="muted">${contractLabels[p.contract]||p.contract} · Duración regla: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>${existingHtml}${fixedInfo}${leaveInfo}<div class="filters"><label>Sección<select name="section">${opts(skills.map(x=>[x,x]),editing?editing.sec:skills[0])}</select></label><label data-time-field>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label><label data-time-field>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label></div><div id="modal-templates" class="actions"></div><div class="filters"><label>Tarea / Nota (opcional)<input name="note" maxlength="24" value="${safe(editing?.note||'')}" placeholder="Ej. BODEGA, APOYO…"></label></div><div class="modal-checks"><label class="checkbox-inline"><input type="checkbox" name="pending" ${editing?.pending?'checked':''}> Marcar como PENDIENTE (sin horario aún)</label><label class="checkbox-inline"><input type="checkbox" name="locked" ${editing?.locked?'checked':''}> 🔒 Fijar con candado (no mover al reacomodar)</label></div><p id="modal-status" role="status"></p><div class="actions"><button type="submit">${editing?'Guardar cambios':'Asignar turno'}</button>${editing&&!editing.pending?'<button type="button" class="soft" id="modal-new">Nuevo</button>':''}<button type="button" class="soft" id="modal-cancel">Cancelar</button></div></form>`;
+ const recentHtml=recents.length?`<div class="quick-chips"><span class="muted">Frecuentes:</span>${recents.map(rc=>`<button type="button" class="soft tpl-chip" data-pick-recent="${rc.a}|${rc.b}|${safe(rc.sec)}|${safe(rc.note)}">${clock(rc.a)}–${clock(rc.b)}${rc.note?' '+safe(rc.note):''}</button>`).join('')}</div>`:'';
 
- const form=modal.querySelector('#modal-assign'),status=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]'),tplBox=modal.querySelector('#modal-templates');
- const otherShifts=dayShifts.filter(t=>t.id!==editId);
- const baseH=hours(s,pid)-(editing&&!editing.pending?editing.b-editing.a:0);
+ modal.innerHTML=`<form id="modal-assign" method="dialog">
+  <h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1>
+  <p class="muted">${contractLabels[p.contract]||p.contract} · Regla: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>
+  ${fixedInfo}${leaveInfo}
+  <div class="view-tabs modal-mode-tabs" role="group" aria-label="Tipo de registro">
+   <button type="button" data-cell-mode="single" aria-selected="${initialMode==='single'}">Turno normal</button>
+   <button type="button" data-cell-mode="split" aria-selected="${initialMode==='split'}">Quebrado (2 tramos)</button>
+   <button type="button" data-cell-mode="status" aria-selected="${initialMode==='status'}">Estado / Otro lugar</button>
+  </div>
+  ${recentHtml}
+  <div id="mode-single" ${initialMode==='single'?'':'hidden'}>
+   <div class="filters">
+    <label>Sección<select name="section">${opts(skills.map(x=>[x,x]),first?.sec||skills[0])}</select></label>
+    <label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label>
+    <label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label>
+   </div>
+   <div id="modal-templates" class="actions"></div>
+   <div class="filters"><label>Tarea / Nota opcional<input name="note" maxlength="24" value="${safe(noteInit)}" placeholder="Ej. BODEGA, APOYO…"></label></div>
+  </div>
+  <div id="mode-split" ${initialMode==='split'?'':'hidden'}>
+   <div class="quick-chips">
+    <button type="button" class="soft tpl-chip" data-split-preset="11|14|15|20">11–14 / 15–20 (8 h)</button>
+    <button type="button" class="soft tpl-chip" data-split-preset="10|15|16|19">10–15 / 16–19 (8 h)</button>
+    <button type="button" class="soft tpl-chip" data-split-preset="7|11|19|23">07–11 / 19–23 (8 h)</button>
+   </div>
+   <div class="filters">
+    <label>Sección<select name="split_sec">${opts(skills.map(x=>[x,x]),first?.sec||skills[0])}</select></label>
+    <label>Tramo 1 · De<select name="s1a">${opts(halfHours(6,23),s1.a)}</select></label>
+    <label>A<select name="s1b">${opts(halfHours(6.5,23.5),s1.b)}</select></label>
+    <label>Tramo 2 · De<select name="s2a">${opts(halfHours(7,23.5),s2.a)}</select></label>
+    <label>A<select name="s2b">${opts(halfHours(7.5,24),s2.b)}</select></label>
+   </div>
+  </div>
+  <div id="mode-status" ${initialMode==='status'?'':'hidden'}>
+   <div class="filters">
+    <label>Tipo de día<select name="status_kind">${opts(statusOpts,curStatusKind)}</select></label>
+    <label data-status-credit>Horas acreditadas<select name="creditH">${opts([[defCredit,defCredit+' h (jornada normal)'],[0,'0 h (sin acreditar)'],[4,'4 h'],[6,'6 h'],[8,'8 h']],first?.creditH??defCredit)}</select></label>
+    <label>Etiqueta / Código<input name="status_note" maxlength="24" value="${safe(noteInit)}" placeholder="Ej. K14, K189, cita médica…"></label>
+   </div>
+   <label class="checkbox-inline" id="ext-timed-wrap" ${curStatusKind==='otro_local'?'':'hidden'}><input type="checkbox" name="ext_timed" ${firstKind==='otro_local'&&first&&first.b>first.a?'checked':''}> Definir horario exacto en otro local</label>
+   <div class="filters" id="ext-times" ${firstKind==='otro_local'&&first&&first.b>first.a?'':'hidden'}>
+    <label>Entrada<select name="ext_a">${opts(halfHours(6,23.5),first?.b>first?.a?first.a:12)}</select></label>
+    <label>Salida<select name="ext_b">${opts(halfHours(6.5,24),first?.b>first?.a?first.b:16)}</select></label>
+   </div>
+  </div>
+  <fieldset class="apply-days"><legend>Aplicar a días</legend>${days.map((dn,di)=>`<label class="day-check"><input type="checkbox" name="apply_d" value="${di}" ${di===d?'checked':''}><span>${dn.slice(0,2)}</span></label>`).join('')}</fieldset>
+  <div class="modal-checks">
+   <label class="checkbox-inline"><input type="checkbox" name="locked" ${lockedInit?'checked':''}> 🔒 Fijar con candado (no mover al reacomodar)</label>
+  </div>
+  <p id="modal-status" role="status"></p>
+  <div class="actions">
+   <button type="submit">Guardar</button>
+   ${dayShifts.length?'<button type="button" class="soft danger" id="modal-libre">Dejar LIBRE</button>':''}
+   <button type="button" class="soft" id="modal-cancel">Cancelar</button>
+  </div>
+ </form>`;
+
+ const form=modal.querySelector('#modal-assign'),statusEl=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]'),tplBox=modal.querySelector('#modal-templates');
+ let curMode=initialMode;
+
+ function switchMode(m){
+  curMode=m;
+  form.querySelectorAll('[data-cell-mode]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.cellMode===m)));
+  form.querySelector('#mode-single').hidden=m!=='single';
+  form.querySelector('#mode-split').hidden=m!=='split';
+  form.querySelector('#mode-status').hidden=m!=='status';
+  validate();
+ }
 
  function renderTemplates(){
   const secObj=sections(s).find(z=>z.name===form.section.value);
   const tpls=sectionTemplates(secObj);
-  tplBox.innerHTML=tpls.length&&!form.pending.checked
+  tplBox.innerHTML=tpls.length
    ?tpls.map(tp=>`<button type="button" class="soft tpl-chip" data-tpl-pick="${tp.a}|${tp.b}">${safe(tp.name)} (${clock(tp.a)}–${clock(tp.b)})</button>`).join('')
    :'';
   tplBox.querySelectorAll('[data-tpl-pick]').forEach(btn=>btn.onclick=()=>{
@@ -311,74 +413,205 @@ function openShiftModal(pid,d,editId,startHint){
   });
  }
 
+ function buildItems(){
+  const locked=form.locked.checked;
+  if(curMode==='single'){
+   return [{section:form.section.value,a:Number(form.a.value),b:Number(form.b.value),kind:'shift',note:form.note.value.trim(),locked}];
+  }
+  if(curMode==='split'){
+   return [
+    {section:form.split_sec.value,a:Number(form.s1a.value),b:Number(form.s1b.value),kind:'shift',locked},
+    {section:form.split_sec.value,a:Number(form.s2a.value),b:Number(form.s2b.value),kind:'shift',locked}
+   ];
+  }
+  const k=form.status_kind.value;
+  const timed=k==='otro_local'&&form.ext_timed.checked;
+  return [{
+   section:skills[0],
+   a:timed?Number(form.ext_a.value):0,
+   b:timed?Number(form.ext_b.value):0,
+   kind:k,
+   pending:k==='pendiente',
+   ...(!timed&&k!=='pendiente'?{creditH:Number(form.creditH.value)}:{}),
+   note:form.status_note.value.trim(),
+   locked
+  }];
+ }
+
  function validate(){
-  const isPend=form.pending.checked;
-  form.querySelectorAll('[data-time-field]').forEach(el=>el.hidden=isPend);
   renderTemplates();
-  const a=isPend?0:Number(form.a.value),b=isPend?0:Number(form.b.value),dur=b-a,sec=form.section.value;
-  const cand={id:editId||'new',p:pid,sec,d,a,b,pending:isPend};
+  const isOtro=form.status_kind.value==='otro_local';
+  form.querySelector('#ext-timed-wrap').hidden=!isOtro;
+  form.querySelector('#ext-times').hidden=!(isOtro&&form.ext_timed.checked);
+  form.querySelector('[data-status-credit]').hidden=form.status_kind.value==='pendiente'||(isOtro&&form.ext_timed.checked);
+
+  const selectedDays=[...form.querySelectorAll('[name=apply_d]:checked')].map(el=>Number(el.value));
+  const items=buildItems();
   let err='';const warns=[];
-  if(!isPend&&dur<=0)err='La hora de salida debe ser posterior a la entrada.';
-  else if(otherShifts.some(t=>sameDayConflict(t,cand)))err=isPend?'Ya tiene otro turno ese día. Quítalo o edítalo para marcar PENDIENTE.':'Choca con otro turno del día.';
-  else if(blocksTimeOff(s,pid,cand))err='Tiene un permiso aprobado o en cobertura para esa franja.';
+
+  if(!selectedDays.length)err='Marca al menos un día para guardar.';
+  else if(curMode==='single'&&items[0].b<=items[0].a)err='La hora de salida debe ser posterior a la entrada.';
+  else if(curMode==='split'){
+   if(items[0].b<=items[0].a||items[1].b<=items[1].a)err='Revisa entrada y salida de ambos tramos.';
+   else if(items[0].a<items[1].b&&items[1].a<items[0].b)err='El tramo 1 y el tramo 2 no pueden solaparse.';
+  }else if(curMode==='status'&&items[0].kind==='otro_local'&&form.ext_timed.checked&&items[0].b<=items[0].a){
+   err='La hora de salida debe ser posterior a la entrada.';
+  }
+
   if(!err){
-   if(isPend){
-    const fullUnavailable=dayClasses.find(c=>c.a<=0&&c.b>=24);
-    if(fullUnavailable)warns.push(`Día marcado como "${commitmentLabel(fullUnavailable)}".`);
-   }else{
-    if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de las reglas (${r.lengths.join(', ')} h).`);
-    if(baseH+dur>r.maxH)warns.push(`Supera el máximo semanal (${baseH+dur}/${r.maxH} h · +${baseH+dur-r.maxH} h extra).`);
-    const usedDays=new Set([...s.shifts.filter(t=>t.p===pid&&t.id!==editId),cand].map(t=>t.d)).size;
-    if(usedDays>r.maxD)warns.push(`Supera el máximo de días (${usedDays}/${r.maxD}).`);
-    const fixedHits=dayClasses.filter(c=>blocksCommitment(c,cand,0)).map(c=>`${commitmentLabel(c)} ${clock(c.a)}–${clock(c.b)}`);
-    if(fixedHits.length)warns.push(`Se solapa con ocupación fija (${fixedHits.join(', ')}).`);
-    const buf=Number(s.classBuffer||0);
-    if(!fixedHits.length&&buf>0&&dayClasses.some(c=>blocksCommitment(c,cand,buf)))warns.push(`Queda a menos de ${buf*60} min de una ocupación fija.`);
+   const candShifts=s.shifts.filter(t=>!(t.p===pid&&selectedDays.includes(t.d)));
+   const newShifts=selectedDays.flatMap(di=>items.map((it,idx)=>({id:`new-${di}-${idx}`,p:pid,sec:it.section,d:di,...it})));
+   const afterTotalH=[...candShifts.filter(t=>t.p===pid),...newShifts].reduce((sum,t)=>{
+    if(t.b>t.a)return sum+(t.b-t.a);
+    const k=shiftKind(t);
+    return sum+(dayStatuses[k]?.credited?(t.creditH!=null?Number(t.creditH):defCredit):0);
+   },0);
+   const afterDays=new Set([...candShifts.filter(t=>t.p===pid),...newShifts].map(t=>t.d)).size;
+
+   for(const di of selectedDays){
+    for(const it of items){
+     const probe={id:'probe',d:di,a:it.a,b:it.b,kind:it.kind,pending:it.pending};
+     if(!['vacaciones','cumpleanos','paseo','permiso'].includes(it.kind)&&blocksTimeOff(s,pid,probe)){
+      err=`El ${days[di]} tiene un permiso aprobado incompatible.`;break;
+     }
+     const fHit=s.classes.filter(c=>c.p===pid&&blocksCommitment(c,probe,0)).map(c=>`${days[di].slice(0,3)} (${commitmentLabel(c)})`);
+     if(fHit.length)warns.push(`Choque con ocupación fija: ${fHit.join(', ')}`);
+    }
+    if(err)break;
+   }
+   if(!err){
+    if(afterTotalH>r.maxH)warns.push(`Total semana: ${afterTotalH}/${r.maxH} h (+${afterTotalH-r.maxH} h extra).`);
+    if(afterDays>r.maxD)warns.push(`Supera días máximos (${afterDays}/${r.maxD}).`);
+    if(curMode==='single'){
+     const dur=items[0].b-items[0].a;
+     if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de regla (${r.lengths.join(', ')} h).`);
+    }else if(curMode==='split'){
+     const tot=(items[0].b-items[0].a)+(items[1].b-items[1].a);
+     if(!r.lengths.includes(tot))warns.push(`Total del día (${tot} h) fuera de regla (${r.lengths.join(', ')} h).`);
+    }
    }
   }
+
   if(err){
-   status.textContent=err;status.className='danger';
-   submit.textContent=editing?'Guardar cambios':'Asignar turno';
-   submit.className='';
+   statusEl.textContent=err;statusEl.className='danger';
+   submit.textContent='Guardar';submit.className='';
   }else if(warns.length){
-   status.innerHTML=warns.map(w=>`<div>⚠ ${safe(w)}</div>`).join('');
-   status.className='modal-alert';
-   submit.textContent=editing?'Guardar con alerta':'Asignar con alerta';
+   statusEl.innerHTML=[...new Set(warns)].map(w=>`<div>⚠ ${safe(w)}</div>`).join('');
+   statusEl.className='modal-alert';
+   submit.textContent=selectedDays.length>1?`Guardar (${selectedDays.length} días) con alerta`:'Guardar con alerta';
    submit.className='warn-btn';
   }else{
-   status.textContent=isPend?'Se reservará el día como PENDIENTE (0 h computadas hasta definir horario).':`Duración: ${dur} h · Válido`;
-   status.className='muted';
-   submit.textContent=editing?'Guardar cambios':'Asignar turno';
+   const durTxt=curMode==='single'?(items[0].b-items[0].a)+' h':curMode==='split'?((items[0].b-items[0].a)+(items[1].b-items[1].a))+' h quebrado':(dayStatuses[items[0].kind]?.label||'Estado');
+   statusEl.textContent=`${durTxt} · Listo para ${selectedDays.length} día${selectedDays.length===1?'':'s'}`;
+   statusEl.className='muted';
+   submit.textContent=selectedDays.length>1?`Guardar en ${selectedDays.length} días`:'Guardar';
    submit.className='';
   }
   submit.disabled=Boolean(err);
  }
 
+ form.querySelectorAll('[data-cell-mode]').forEach(b=>b.onclick=()=>switchMode(b.dataset.cellMode));
+ form.querySelectorAll('[data-pick-recent]').forEach(b=>b.onclick=()=>{
+  const [ra,rb,rs,rn]=b.dataset.pickRecent.split('|');
+  switchMode('single');
+  form.section.value=skills.includes(rs)?rs:skills[0];
+  form.a.value=Number(ra);form.b.value=Number(rb);form.note.value=rn||'';
+  validate();
+ });
+ form.querySelectorAll('[data-split-preset]').forEach(b=>b.onclick=()=>{
+  const [a1,b1,a2,b2]=b.dataset.splitPreset.split('|').map(Number);
+  switchMode('split');
+  form.s1a.value=a1;form.s1b.value=b1;form.s2a.value=a2;form.s2b.value=b2;
+  validate();
+ });
  form.onchange=validate;
  modal.querySelector('#modal-cancel').onclick=()=>modal.close();
- modal.querySelector('#modal-new')?.addEventListener('click',()=>openShiftModal(pid,d,''));
- modal.querySelectorAll('[data-edit-shift]').forEach(btn=>btn.onclick=()=>openShiftModal(pid,d,btn.dataset.editShift));
- modal.querySelectorAll('[data-del-shift]').forEach(btn=>btn.onclick=async()=>{modal.close();await save('remove_shift',{shift:btn.dataset.delShift})});
+ modal.querySelector('#modal-libre')?.addEventListener('click',async()=>{
+  const selectedDays=[...form.querySelectorAll('[name=apply_d]:checked')].map(el=>Number(el.value));
+  if(!selectedDays.length)return;
+  modal.close();
+  await save('set_person_days',{person:pid,days:selectedDays,items:[]});
+ });
  form.onsubmit=async e=>{
-  e.preventDefault();validate();if(submit.disabled)return;modal.close();
-  const isPend=form.pending.checked;
-  const payload={
-   section:form.section.value,
-   d,
-   a:isPend?0:Number(form.a.value),
-   b:isPend?0:Number(form.b.value),
-   pending:isPend,
-   note:form.note.value.trim(),
-   locked:form.locked.checked
-  };
-  await save(editing?'edit_shift':'assign',editing?{...payload,shift:editing.id}:{...payload,person:pid});
+  e.preventDefault();validate();if(submit.disabled)return;
+  const selectedDays=[...form.querySelectorAll('[name=apply_d]:checked')].map(el=>Number(el.value));
+  const items=buildItems();
+  modal.close();
+  await save('set_person_days',{person:pid,days:selectedDays,items});
  };
  validate();
  if(!modal.open)modal.showModal();
 }
+attachLightDismiss(modal);
 
-if(modal&&!('closedBy' in HTMLDialogElement.prototype)){
- modal.addEventListener('click',e=>{if(e.target!==modal)return;const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()});
+// Modal para Evento Global del día (PASEO / limpieza masiva)
+function openDayEventModal(opener){
+ const dialog=document.createElement('dialog');
+ dialog.id='day-event-modal';
+ dialog.setAttribute('closedby','any');
+ dialog.setAttribute('aria-labelledby','day-event-title');
+ dialog.innerHTML=`<form id="day-event-form" method="dialog"><div class="plan-modal-head"><div><h1 id="day-event-title">Evento global del día</h1><p id="plan-modal-description">Aplica un PASEO o limpia turnos de todo el local en una sola acción (conserva turnos con 🔒).</p></div><button type="button" class="soft" data-ev-close>Cerrar</button></div><div class="audit-body"><div class="filters"><label>Día<select name="d">${opts(days.map((n,i)=>[i,n]),day)}</select></label><label>Acción<select name="mode_kind"><option value="set:paseo">Marcar PASEO (todo el equipo activo)</option><option value="set:vacaciones">Marcar día especial cerrado</option><option value="clear">Limpiar turnos no fijados de ese día</option></select></label><label>Alcance<select name="section"><option value="">Todo el local</option>${opts(sections(data.state).map(z=>[z.name,z.name]))}</select></label><label>Etiqueta / Motivo (opcional)<input name="note" maxlength="24" placeholder="Ej. PASEO, ANIVERSARIO…"></label></div><div class="actions"><button type="submit">Aplicar a todo el día</button><button type="button" class="soft" data-ev-close>Cancelar</button></div></div></form>`;
+ dialog.querySelectorAll('[data-ev-close]').forEach(b=>b.onclick=()=>dialog.close());
+ dialog.querySelector('#day-event-form').onsubmit=async e=>{
+  e.preventDefault();
+  const f=e.target,mk=f.mode_kind.value;
+  dialog.close();
+  if(mk==='clear')await save('day_event',{d:Number(f.d.value),mode:'clear',section:f.section.value});
+  else{
+   const [,k]=mk.split(':');
+   await save('day_event',{d:Number(f.d.value),mode:'set',kind:k,note:f.note.value.trim(),section:f.section.value});
+  }
+ };
+ attachLightDismiss(dialog);
+ dialog.addEventListener('close',()=>{dialog.remove();if(opener?.isConnected)opener.focus()},{once:true});
+ document.body.append(dialog);
+ dialog.showModal();
+}
+
+// Modal de importación rápida desde Excel (pegar tabla NOMINA LUNES..DOMINGO)
+function openImportModal(opener){
+ const dialog=document.createElement('dialog');
+ dialog.id='import-modal';
+ dialog.setAttribute('closedby','any');
+ dialog.setAttribute('aria-labelledby','import-modal-title');
+ dialog.innerHTML=`<form id="excel-import-form" method="dialog"><div class="plan-modal-head"><div><h1 id="import-modal-title">Importar horario desde Excel</h1><p id="plan-modal-description">Copia tu tabla en Excel (columnas Nombre + Lunes a Domingo) y pégala abajo. Detecta turnos normales, quebrados (11/14/15/20), VACACIONES, CUMPLEAÑOS, PASEO, BODEGA, K14 y PENDIENTE.</p></div><button type="button" class="soft" data-imp-close>Cerrar</button></div><div class="audit-body"><label>Tabla copiada (TSV / CSV)<textarea name="raw" rows="8" placeholder="COCINA&#10;ENRIQUE&#9;07...15&#9;07...15&#9;LIBRE&#9;LIBRE&#9;07...15&#9;07...15&#9;09...17" required></textarea></label><div class="filters"><label>Modo<select name="mode"><option value="replace">Reemplazar toda la semana actual</option><option value="merge">Agregar sin borrar los turnos actuales</option></select></label><label class="checkbox-inline"><input type="checkbox" name="learn" checked> ✨ Aprender dotación y plantillas automáticamente tras importar</label></div><div id="import-preview" class="muted">Pega la tabla arriba para ver la vista previa antes de guardar.</div><div class="actions"><button type="submit" disabled>Importar semana</button><button type="button" class="soft" data-imp-close>Cancelar</button></div></div></form>`;
+ const form=dialog.querySelector('#excel-import-form'),preview=dialog.querySelector('#import-preview'),submit=form.querySelector('[type=submit]');
+ let parsed=null;
+ function refreshPreview(){
+  const raw=form.raw.value;
+  if(!raw.trim()){parsed=null;preview.textContent='Pega la tabla arriba para ver la vista previa.';preview.className='muted';submit.disabled=true;return}
+  try{
+   parsed=parseExcelSchedule(raw,data.state,sections(data.state));
+   const warns=parsed.unparsed.length?`<div class="modal-alert">No se interpretaron ${parsed.unparsed.length} celdas: ${safe(parsed.unparsed.slice(0,5).join(' · '))}</div>`:'';
+   const newList=parsed.newPeople.length?`<p class="muted">Empleados nuevos que se añadirán automáticamente (${parsed.newPeople.length}): <strong>${safe(parsed.newPeople.map(p=>`${p.name} (${p.skills[0]}, ${p.contract})`).join(', '))}</strong></p>`:'';
+   preview.innerHTML=`<div class="audit-box audit-ok">✓ ${parsed.matchedCount} empleados · ${parsed.shifts.length} turnos/estados listos para importar.</div>${newList}${warns}`;
+   preview.className='';
+   submit.disabled=parsed.shifts.length===0;
+  }catch(err){
+   parsed=null;
+   preview.textContent=err.message;
+   preview.className='danger';
+   submit.disabled=true;
+  }
+ }
+ form.raw.oninput=refreshPreview;
+ dialog.querySelectorAll('[data-imp-close]').forEach(b=>b.onclick=()=>dialog.close());
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(!parsed)return;
+  const doLearn=form.learn.checked,mode=form.mode.value;
+  dialog.close();
+  const ok=await save('import_week',{mode,newPeople:parsed.newPeople,shifts:parsed.shifts});
+  if(ok&&doLearn){
+   const learned=inferSectionsFromWeek(data.state,sections(data.state));
+   await save('batch_sections',{sections:learned});
+  }
+ };
+ attachLightDismiss(dialog);
+ dialog.addEventListener('close',()=>{dialog.remove();if(opener?.isConnected)opener.focus()},{once:true});
+ document.body.append(dialog);
+ dialog.showModal();
+ form.raw.focus();
 }
 
 const staffModal=document.createElement('dialog');
@@ -405,7 +638,7 @@ function openStaffModal(section,d){
 staffModal.querySelector('#staff-modal-close').onclick=()=>staffModal.close();
 staffModal.addEventListener('close',()=>{
  const opener=[...app.querySelectorAll('[data-staff-area]')].find(el=>el.dataset.staffArea===staffSection)?.querySelector('summary');
- (opener||app.querySelector('#day')||app.querySelector('[data-tab="Coberturas"]'))?.focus();
+ (opener||app.querySelector('[data-tab="Nómina"]'))?.focus();
 });
 staffModal.addEventListener('cancel',e=>{if(staffSaving)e.preventDefault()});
 staffModal.addEventListener('keydown',e=>{
@@ -440,7 +673,7 @@ const planModal=document.createElement('dialog');
 planModal.id='plan-modal';
 planModal.setAttribute('aria-labelledby','plan-modal-title');
 planModal.setAttribute('aria-describedby','plan-modal-description');
-planModal.innerHTML='<div class="plan-modal-head"><div><h2 id="plan-modal-title" tabindex="-1">Motor inteligente de horarios</h2><p id="plan-modal-description">Completa huecos respetando turnos actuales o reacomoda días libres en cadena ante permisos o excesos.</p></div><button type="button" class="soft" id="plan-close">Cerrar</button></div><div id="plan-controls" class="plan-controls"></div><p id="plan-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="plan-body"></div>';
+planModal.innerHTML='<div class="plan-modal-head"><div><h2 id="plan-modal-title" tabindex="-1">Completar / Reacomodar horario</h2><p id="plan-modal-description">Completa espacios libres o reacomoda días para resolver cruces y permisos.</p></div><button type="button" class="soft" id="plan-close">Cerrar</button></div><div id="plan-controls" class="plan-controls"></div><p id="plan-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="plan-body"></div>';
 document.body.append(planModal);
 const planControls=planModal.querySelector('#plan-controls'),planStatus=planModal.querySelector('#plan-status'),planBody=planModal.querySelector('#plan-body'),planClose=planModal.querySelector('#plan-close');
 let planSaving=false,planRun=0,planSnapshot=null,planMode='fill',planFromDay=0,planAllowExc=false;
@@ -462,19 +695,18 @@ function planExplainHtml(report,replanDiff){
   `<span class="pill">${stats.specialists} en sección principal</span>`,
   stats.backups?`<span class="pill warm">${stats.backups} polivalentes</span>`:'',
   stats.removedInvalid?`<span class="pill warm">${stats.removedInvalid} cruces limpiados</span>`:'',
-  stats.rebalanced?`<span class="pill">${stats.rebalanced} reacomodos de días/turnos</span>`:'',
-  stats.exceptions?`<span class="pill over-tag">⚠ ${stats.exceptions} con excepción controlada</span>`:'',
-  stats.classBuffer?`<span class="pill">Margen: ${stats.classBuffer*60} min</span>`:'',
+  stats.rebalanced?`<span class="pill">${stats.rebalanced} reacomodos</span>`:'',
+  stats.exceptions?`<span class="pill over-tag">⚠ ${stats.exceptions} con alerta de horas extra</span>`:'',
   uncovered.length?`<span class="pill warm">${uncovered.length} huecos sin cubrir</span>`:'<span class="pill">Cobertura al 100 %</span>'
  ].filter(Boolean).join('');
- const gaps=uncovered.length?`<details class="plan-explain" open><summary>Por qué quedaron ${uncovered.length} huecos sin cubrir</summary><ul>${uncovered.map(u=>`<li><strong>${days[u.d].slice(0,3)} · ${safe(u.sec)}</strong> (${clock(u.a)}–${clock(u.b)}): ${safe(u.summary)}</li>`).join('')}</ul>${!planAllowExc?'<div class="actions"><button type="button" class="soft" id="enable-exc-btn">Probar Nivel 3 (excepciones con alerta) para cubrirlos</button></div>':''}</details>`:'';
- const diffBox=replanDiff?.hasChanges?`<details class="plan-explain plan-diff-box" open><summary>Cambios del reacomodo en ${replanDiff.counts.people} empleado${replanDiff.counts.people===1?'':'s'} (${replanDiff.counts.cells} celdas)</summary><ul>${replanDiff.personDiffs.map(pd=>`<li><strong>${safe(pd.name)}</strong> <small class="muted">(${safe(pd.section)})</small>: ${pd.changes.map(c=>`${safe(c.dayName)} <em>${safe(c.before)} → ${safe(c.after)}</em>`).join(' · ')}</li>`).join('')}</ul></details>`:'';
+ const gaps=uncovered.length?`<details class="plan-explain" open><summary>Por qué quedaron ${uncovered.length} huecos sin cubrir</summary><ul>${uncovered.map(u=>`<li><strong>${days[u.d].slice(0,3)} · ${safe(u.sec)}</strong> (${clock(u.a)}–${clock(u.b)}): ${safe(u.summary)}</li>`).join('')}</ul>${!planAllowExc?'<div class="actions"><button type="button" class="soft" id="enable-exc-btn">Probar permitiendo horas extra (+'+Number(data.state.exceptionMaxExtraH??4)+' h con alerta)</button></div>':''}</details>`:'';
+ const diffBox=replanDiff?.hasChanges?`<details class="plan-explain plan-diff-box" open><summary>Cambios propuestos en ${replanDiff.counts.people} persona${replanDiff.counts.people===1?'':'s'} (${replanDiff.counts.cells} celdas)</summary><ul>${replanDiff.personDiffs.map(pd=>`<li><strong>${safe(pd.name)}</strong> <small class="muted">(${safe(pd.section)})</small>: ${pd.changes.map(c=>`${safe(c.dayName)} <em>${safe(c.before)} → ${safe(c.after)}</em>`).join(' · ')}</li>`).join('')}</ul></details>`:'';
  return `<div class="plan-summary">${chips}</div>${diffBox}${gaps}`;
 }
 
 function renderPlanControls(){
  const maxExtra=Number(data.state.exceptionMaxExtraH??4);
- planControls.innerHTML=`<div class="plan-mode-bar"><div class="view-tabs" role="group" aria-label="Modo del motor"><button type="button" data-plan-mode="fill" aria-selected="${planMode==='fill'}">Completar huecos</button><button type="button" data-plan-mode="rebalance" aria-selected="${planMode==='rebalance'}">Reacomodar semana</button></div>${planMode==='rebalance'?`<label class="inline-picker">Desde <select id="plan-from-day">${days.map((n,i)=>`<option value="${i}" ${planFromDay===i?'selected':''}>${i===0?'Toda la semana (Lunes)':n}</option>`).join('')}</select></label>`:''}<label class="checkbox-inline"><input type="checkbox" id="plan-allow-exc" ${planAllowExc?'checked':''}> Nivel 3: permitir excepciones con alerta (hasta +${maxExtra} h)</label></div>`;
+ planControls.innerHTML=`<div class="plan-mode-bar"><div class="view-tabs" role="group" aria-label="Modo del motor"><button type="button" data-plan-mode="fill" aria-selected="${planMode==='fill'}">Completar espacios vacíos</button><button type="button" data-plan-mode="rebalance" aria-selected="${planMode==='rebalance'}">Reacomodar tras cambios</button></div>${planMode==='rebalance'?`<label class="inline-picker">Desde <select id="plan-from-day">${days.map((n,i)=>`<option value="${i}" ${planFromDay===i?'selected':''}>${i===0?'Toda la semana':n}</option>`).join('')}</select></label>`:''}<label class="checkbox-inline"><input type="checkbox" id="plan-allow-exc" ${planAllowExc?'checked':''}> Incluir horas extra con alerta (+${maxExtra} h)</label></div>`;
  planControls.querySelectorAll('[data-plan-mode]').forEach(b=>b.onclick=()=>{planMode=b.dataset.planMode;computePlan()});
  planControls.querySelector('#plan-from-day')?.addEventListener('change',e=>{planFromDay=Number(e.target.value);computePlan()});
  planControls.querySelector('#plan-allow-exc').onchange=e=>{planAllowExc=e.target.checked;computePlan()};
@@ -484,7 +716,7 @@ function computePlan(){
  const run=++planRun;
  renderPlanControls();
  planBody.replaceChildren();
- planStatus.textContent=planMode==='rebalance'?'Calculando reacomodo e intercambios de días libres…':'Buscando turnos para completar los huecos…';
+ planStatus.textContent=planMode==='rebalance'?'Calculando reacomodo de días libres…':'Buscando turnos para cubrir espacios vacíos…';
  planStatus.classList.add('pending');
  requestAnimationFrame(()=>setTimeout(()=>{
   if(!planModal.open||run!==planRun)return;
@@ -495,9 +727,9 @@ function computePlan(){
    if(planMode==='rebalance'){
     const replanDiff=diffSchedules(planSnapshot,planSnapshot.shifts,report.nextShifts,weekMeta(weekStart()).label);
     planStatus.textContent=replanDiff.hasChanges
-     ?`Reacomodo listo: ${replanDiff.counts.people} empleados ajustados${report.stats.exceptions?` (${report.stats.exceptions} con alerta de excepción)`:''}.`
+     ?`Reacomodo listo: ${replanDiff.counts.people} empleados ajustados${report.stats.exceptions?` (${report.stats.exceptions} con alerta)`:''}.`
      :'La semana ya está equilibrada bajo las reglas actuales.';
-    planBody.innerHTML=planExplainHtml(report,replanDiff)+(replanDiff.hasChanges?`<form id="plan-rebalance"><div class="plan-modal-footer"><span>Los turnos fijados con 🔒 y PENDIENTE se conservan intactos.</span><button type="submit" class="${report.stats.exceptions?'warn-btn':''}">${report.stats.exceptions?'Aplicar reacomodo con alertas':'Aplicar reacomodo'}</button><button type="button" class="soft" id="plan-discard">Cancelar</button></div></form>`:'');
+    planBody.innerHTML=planExplainHtml(report,replanDiff)+(replanDiff.hasChanges?`<form id="plan-rebalance"><div class="plan-modal-footer"><span>Los turnos fijados con 🔒 y días especiales se conservan intactos.</span><button type="submit" class="${report.stats.exceptions?'warn-btn':''}">${report.stats.exceptions?'Aplicar reacomodo con alertas':'Aplicar reacomodo'}</button><button type="button" class="soft" id="plan-discard">Cancelar</button></div></form>`:'');
     planBody.querySelector('#enable-exc-btn')?.addEventListener('click',()=>{planAllowExc=true;computePlan()});
     planBody.querySelector('#plan-discard')?.addEventListener('click',()=>planModal.close());
     planBody.querySelector('#plan-rebalance')?.addEventListener('submit',async e=>{
@@ -515,12 +747,11 @@ function computePlan(){
     return;
    }
 
-   // Mode: 'fill'
    planStatus.textContent=proposal.length
-    ?`${proposal.length} turnos propuestos${report.stats.exceptions?` (${report.stats.exceptions} con excepción controlada)`:''}.`
-    :'No hay turnos adicionales que encajen sin mover días libres. Prueba la pestaña "Reacomodar semana".';
+    ?`${proposal.length} turnos propuestos${report.stats.exceptions?` (${report.stats.exceptions} con alerta)`:''}.`
+    :'No hay turnos adicionales que encajen sin mover días libres. Prueba "Reacomodar tras cambios".';
    if(!proposal.length){
-    planBody.innerHTML=planExplainHtml(report,null)+(planSnapshot.shifts.length?'<div class="actions"><button type="button" id="switch-to-rebalance">Probar Reacomodar semana</button></div>':'');
+    planBody.innerHTML=planExplainHtml(report,null)+(planSnapshot.shifts.length?'<div class="actions"><button type="button" id="switch-to-rebalance">Probar Reacomodar tras cambios</button></div>':'');
     planBody.querySelector('#enable-exc-btn')?.addEventListener('click',()=>{planAllowExc=true;computePlan()});
     planBody.querySelector('#switch-to-rebalance')?.addEventListener('click',()=>{planMode='rebalance';computePlan()});
     return;
@@ -533,7 +764,7 @@ function computePlan(){
     const checked=[...form.querySelectorAll('[name=pick]:checked')];
     const n=checked.length;
     const hasExc=checked.some(el=>proposal[Number(el.value)]?.tier===3);
-    planBody.querySelector('#plan-count').textContent=n+' de '+proposal.length+' seleccionados'+(hasExc?' · Incluye excepciones con alerta':'');
+    planBody.querySelector('#plan-count').textContent=n+' de '+proposal.length+' seleccionados'+(hasExc?' · Incluye alertas':'');
     submit.className=hasExc?'warn-btn':'';
     submit.textContent=hasExc?'Asignar con alertas':'Asignar seleccionados';
     submit.disabled=n===0;
@@ -573,7 +804,7 @@ function openPlanModal(initialMode){
  planFromDay=0;
  planAllowExc=false;
  planSnapshot=structuredClone(data.state);
- planModal.querySelector('h2').textContent='Motor inteligente · '+weekMeta(weekStart()).label;
+ planModal.querySelector('h2').textContent='Completar / Reacomodar · '+weekMeta(weekStart()).label;
  if(!planModal.open)planModal.showModal();
  planModal.querySelector('h2').focus();
  computePlan();
@@ -629,13 +860,34 @@ app.onclick=e=>{
   if(!available){flash('La disponibilidad cambió. Actualiza la semana.');return}
   return save('assign',{person:personId,section,d,a,b:end});
  }
+ if(b.dataset.jumpDay!==undefined){day=Number(b.dataset.jumpDay);payrollView='day';render();return}
+ if(b.dataset.movePerson){
+  const pid=b.dataset.movePerson,dir=Number(b.dataset.dir),people=data.state.people,p=people.find(x=>x.id===pid);
+  if(!p)return;
+  const sameSec=people.filter(x=>x.skills[0]===p.skills[0]);
+  const pos=sameSec.findIndex(x=>x.id===pid),targetPos=pos+dir;
+  if(targetPos<0||targetPos>=sameSec.length)return;
+  const swapWith=sameSec[targetPos];
+  const ids=people.map(x=>x.id);
+  const iA=ids.indexOf(pid),iB=ids.indexOf(swapWith.id);
+  [ids[iA],ids[iB]]=[ids[iB],ids[iA]];
+  return save('reorder_people',{order:ids});
+ }
  if(b.dataset.payrollView){payrollView=b.dataset.payrollView;render();app.querySelector('[data-payroll-view="'+payrollView+'"]')?.focus();return}
  if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
- if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?'':undefined,h!==undefined?Number(h):undefined);return}
+ if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),undefined,h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}
  const op=b.dataset.op,id=b.dataset.id;if(!op)return;
 
+ if(op==='learn-sections'){
+  if(!data.state.shifts.length){flash('Primero carga o arma una semana para aprender la dotación.');return}
+  const learned=inferSectionsFromWeek(data.state,sections(data.state));
+  return save('batch_sections',{sections:learned});
+ }
+ if(op==='apply-kfc-presets'){
+  return save('batch_sections',{sections:kfcSectionPresets});
+ }
  if(op==='add-section-slot'){
   const group=b.dataset.group||'weekday';
   const list=app.querySelector(`#section [data-slot-group="${group}"]`);
@@ -677,7 +929,9 @@ app.onclick=e=>{
  if(op==='manage-users'){openUserManagement(init);return}
  if(op==='prev-week')return switchWeek(shiftIso(weekStart(),-7));
  if(op==='next-week')return switchWeek(shiftIso(weekStart(),7));
- if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7)});
+ if(op==='copy-prev-week')return save('copy_week',{from_week:shiftIso(weekStart(),-7),clean_events:true});
+ if(op==='open-import'){openImportModal(b);return}
+ if(op==='open-day-event'){openDayEventModal(b);return}
  if(op==='leave-approve-replan')return decidePermission(b.dataset.ids||id,'approve',b.dataset.date,true);
  if(op==='leave-approve'||op==='leave-deny')return decidePermission(b.dataset.ids||id,op==='leave-approve'?'approve':'deny',b.dataset.date,false);
  if(op==='whatsapp-employee-access'){shareEmployeeWhatsApp(id,b);return}
@@ -699,17 +953,18 @@ app.onclick=e=>{
 };
 
 app.onchange=e=>{
+ if(e.target.id==='toggle-archived'){showArchived=e.target.checked;render();return}
  if(e.target.id==='split-weekend-toggle'){
   const wk=app.querySelector('#section [data-slot-group="weekend"]');
   const lg=app.querySelector('#weekday-slots-legend');
   if(wk)wk.hidden=!e.target.checked;
-  if(lg)lg.textContent=e.target.checked?'Tramos entre semana (Lunes a Jueves)':'Tramos horarios y personas mínimas';
+  if(lg)lg.textContent=e.target.checked?'Horario y mínimo entre semana (Lun–Jue)':'Horario de cobertura y personas mínimas';
   return;
  }
  if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}
  if(e.target.id==='roster-area'){rosterArea=e.target.value;render();app.querySelector('#roster-area')?.focus();return}
  if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}
- if(e.target.id==='day'){day=Number(e.target.value);render()}else if(e.target.closest('#assign')&&e.target.name!=='person')suggestShift();
+ if(e.target.id==='day'){day=Number(e.target.value);render()}
 };
 
 app.addEventListener('keydown',e=>{
@@ -743,14 +998,17 @@ app.onsubmit=async e=>{
     color:fields.color
    });
   }
-  if(f.id==='assign')return save('assign',{...fields,d:day,a:Number(fields.a),b:Number(fields.b)});
   if(f.id==='class-buffer-form')return save('settings',{
    classBuffer:Number(fields.classBuffer),
    exceptionMaxExtraH:Number(fields.exceptionMaxExtraH),
    exceptionAllowExtraDay:f.elements.namedItem('exceptionAllowExtraDay').checked,
    exceptionAllowLength:f.elements.namedItem('exceptionAllowLength').checked
   });
-  if(f.dataset.rule)return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths:fields.lengths.split(',').map(v=>Number(v.trim()))}});
+  if(f.dataset.rule){
+   const lengths=fields.lengths.split(',').map(v=>Number(v.trim())).filter(n=>!Number.isNaN(n));
+   if(!lengths.length||lengths.some(v=>v<1||v>14||(v*2)%1!==0))throw Error('Las duraciones deben ser números entre 1 y 14 en pasos de 0.5 (ej. 4, 4.5, 5, 6, 8).');
+   return save('rule',{contract:f.dataset.rule,rule:{minH:+fields.minH,maxH:+fields.maxH,minD:+fields.minD,maxD:+fields.maxD,lengths}});
+  }
  }catch(e){flash(e.message)}
 };
 

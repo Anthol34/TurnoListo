@@ -1,4 +1,4 @@
-import {days,clock,hours,overlaps,sameDayConflict,blocksCommitment,blocksTimeOff,commitmentLabel,ruleOf,shiftLabel} from './week.js';
+import {days,clock,hours,sameDayConflict,blocksCommitment,blocksTimeOff,commitmentLabel,ruleOf,shiftLabel,isActivePerson,isDayStatus,isNonWorkingStatus,shiftKind} from './week.js';
 import {shortages} from './planner.js';
 
 export function auditWeek(state,sectionsList=[]){
@@ -7,11 +7,13 @@ export function auditWeek(state,sectionsList=[]){
  const personMap=new Map(state.people.map(p=>[p.id,p]));
 
  for(const p of state.people){
-  const work=state.shifts.filter(t=>t.p===p.id).sort((a,b)=>a.d-b.d||a.a-b.a);
+  if(!isActivePerson(p))continue;
+  const work=state.shifts.filter(t=>t.p===p.id).sort((a,b)=>(isDayStatus(a)?1:0)-(isDayStatus(b)?1:0)||a.d-b.d||a.a-b.a);
   const rule=ruleOf(state,p.contract);
   const h=hours(state,p.id);
   const usedDays=new Set(work.map(t=>t.d)).size;
-  const pendings=work.filter(t=>t.pending);
+  const activeWorkDays=new Set(work.filter(t=>!isNonWorkingStatus(t)).map(t=>t.d)).size;
+  const pendings=work.filter(t=>shiftKind(t)==='pendiente');
 
   for(let i=0;i<work.length;i++){
    const t=work[i];
@@ -24,28 +26,31 @@ export function auditWeek(state,sectionsList=[]){
    if(hitFixed){
     critical.push({kind:'fixed_conflict',person:p.id,d:t.d,text:`${p.name}: turno ${shiftLabel(t)} el ${days[t.d]} choca con ${commitmentLabel(hitFixed)} (${clock(hitFixed.a)}–${clock(hitFixed.b)}).`});
    }
-   if(blocksTimeOff(state,p.id,t)){
+   if(!['vacaciones','cumpleanos','paseo','permiso'].includes(shiftKind(t))&&blocksTimeOff(state,p.id,t)){
     critical.push({kind:'leave_conflict',person:p.id,d:t.d,text:`${p.name}: tiene turno ${shiftLabel(t)} el ${days[t.d]} durante un permiso aprobado.`});
    }
-   if(!t.pending&&!rule.lengths.includes(t.b-t.a)){
-    warnings.push({kind:'odd_length',person:p.id,d:t.d,text:`${p.name}: turno de ${t.b-t.a} h el ${days[t.d]} fuera de regla (${rule.lengths.join(', ')} h).`});
+   if(!isDayStatus(t)){
+    const sameDayTotal=work.filter(x=>x.d===t.d&&!isDayStatus(x)).reduce((n,x)=>n+(x.b-x.a),0);
+    if(!rule.lengths.includes(t.b-t.a)&&!rule.lengths.includes(sameDayTotal)){
+     warnings.push({kind:'odd_length',person:p.id,d:t.d,text:`${p.name}: turno de ${t.b-t.a} h el ${days[t.d]} fuera de regla (${rule.lengths.join(', ')} h).`});
+    }
    }
   }
 
   for(const t of pendings){
-   warnings.push({kind:'pending',person:p.id,d:t.d,text:`${p.name}: turno PENDIENTE sin definir horario el ${days[t.d]} (${t.sec}).`});
+   warnings.push({kind:'pending',person:p.id,d:t.d,text:`${p.name}: celda PENDIENTE por definir el ${days[t.d]} (${t.sec}).`});
   }
 
-  if(usedDays>=7&&rule.maxD<7){
-   critical.push({kind:'no_rest',person:p.id,text:`${p.name}: tiene ${usedDays} días seguidos sin descanso (${h}/${rule.maxH} h).`});
+  if(activeWorkDays>=7&&rule.maxD<7){
+   critical.push({kind:'no_rest',person:p.id,text:`${p.name}: tiene ${activeWorkDays} días trabajados sin descanso (${h}/${rule.maxH} h).`});
   }else if(h>rule.maxH+maxExtraAllowed){
    critical.push({kind:'extreme_hours',person:p.id,text:`${p.name}: ${h}/${rule.maxH} h (+${h-rule.maxH} h supera el tope de excepción de +${maxExtraAllowed} h).`});
   }else{
    if(h>rule.maxH){
     warnings.push({kind:'over_hours',person:p.id,text:`${p.name}: excepción de +${h-rule.maxH} h (${h}/${rule.maxH} h).`});
    }
-   if(usedDays>rule.maxD){
-    warnings.push({kind:'over_days',person:p.id,text:`${p.name}: trabaja ${usedDays}/${rule.maxD} días.`});
+   if(usedDays>rule.maxD&&activeWorkDays>rule.maxD){
+    warnings.push({kind:'over_days',person:p.id,text:`${p.name}: trabaja ${activeWorkDays}/${rule.maxD} días.`});
    }
   }
 
@@ -60,7 +65,7 @@ export function auditWeek(state,sectionsList=[]){
  for(let d=0;d<7;d++){
   for(const sec of sectionsList.filter(s=>s.days.includes(d))){
    for(const gap of shortages(state,sec,d)){
-    warnings.push({kind:'coverage_gap',sec:sec.name,d,text:`${sec.name} · ${days[d]}: falta cubrir ${clock(gap.a)}–${clock(gap.b)} (faltan ${gap.lack || 1}).`});
+    warnings.push({kind:'coverage_gap',sec:sec.name,d,text:`${sec.name} · ${days[d]}: falta cubrir ${clock(gap.a)}–${clock(gap.b)} (faltan ${gap.lack||1}).`});
    }
   }
  }
@@ -78,12 +83,12 @@ function cellSummary(shifts,homeSection=''){
  if(!shifts.length)return 'Libre';
  return shifts
   .slice()
-  .sort((a,b)=>(a.pending?1:0)-(b.pending?1:0)||a.a-b.a)
+  .sort((a,b)=>(isDayStatus(a)?1:0)-(isDayStatus(b)?1:0)||a.a-b.a)
   .map(t=>{
    const base=shiftLabel(t);
-   return homeSection&&t.sec!==homeSection?`${base} (${t.sec})`:base;
+   return !isDayStatus(t)&&homeSection&&t.sec!==homeSection?`${base} (${t.sec})`:base;
   })
-  .join(', ');
+  .join(' / ');
 }
 
 export function diffSchedules(state,beforeShifts=[],afterShifts=[],weekLabel=''){

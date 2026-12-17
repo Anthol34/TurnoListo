@@ -1363,9 +1363,36 @@ body.worker-view #mobile-menu-toggle{display:none}
 #audit-modal textarea,#schedule-share-modal textarea{width:100%;font:inherit;font-size:.83rem;padding:8px 10px;border:1px solid #aebbad;border-radius:8px;resize:vertical}
 .audit-footer{border-top:1px solid #d8e1d4;padding-top:12px}
 .profile-leaves-list{margin-top:8px}
+
+/* Pulido operativo 1-3: estados especiales, turnos quebrados, selector multi-día, orden de nómina e importador */
+.status-vacaciones,.work.status-vacaciones{background:#dbeafe;border-left:5px solid #2563eb!important;color:#1e3a8a;font-weight:700}
+.status-cumpleanos,.work.status-cumpleanos{background:#fce7f3;border-left:5px solid #db2777!important;color:#831843;font-weight:700}
+.status-paseo,.work.status-paseo{background:#e0e7ff;border-left:5px solid #4f46e5!important;color:#312e81;font-weight:700}
+.status-especial,.work.status-especial{background:#e2e8f0;border-left:5px solid #475569!important;color:#0f172a;font-weight:700}
+.status-ext,.work.status-ext{background:#fef9c3;border-left:5px solid #ca8a04!important;color:#713f12;font-weight:700}
+.gaps-strip{margin:6px 0;padding:8px 12px;background:#fff8e7;border:1px solid #ebd8ad;border-radius:9px;font-size:.83rem}
+.gaps-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.gap-jump-btn{font-size:.76rem;padding:4px 9px}
+.day-staffing-box{margin:6px 0 8px;padding:6px 10px;border:1px solid #d7ddce;border-radius:9px;background:#f8faf6}
+.quick-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.modal-mode-tabs{margin:6px 0 8px}
+.modal-mode-tabs button{padding:6px 10px;font-size:.8rem;min-height:36px;flex:1}
+.apply-days{display:flex;gap:6px;flex-wrap:wrap;border:1px solid #d7ddce;border-radius:8px;padding:6px 10px;margin:8px 0}
+.apply-days legend{font-size:.8rem;font-weight:600;padding:0 4px}
+.day-check{display:inline-flex!important;align-items:center;gap:4px;cursor:pointer;font-size:.8rem}
+.day-check input[type=checkbox]{width:17px;height:17px}
+.advanced-box{margin-top:8px;padding:8px 12px;border:1px solid #d7ddce;border-radius:10px;background:#f8faf5}
+.advanced-inner{padding-top:10px;display:grid;gap:10px}
+.archive-toggle{margin:8px 0}
+.person-archived{opacity:.68}
+.order-btns{gap:4px;margin:0}
+.move-btn{padding:2px 6px!important;min-inline-size:26px!important;min-block-size:26px!important;font-size:.75rem!important}
+#import-modal,#day-event-modal{width:min(760px,calc(100% - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid #c6d3c7;border-radius:16px;overflow:auto;overscroll-behavior:contain;color:#183e38}
+#import-modal textarea{width:100%;font:inherit;font-family:ui-monospace,Consolas,monospace;font-size:.8rem;padding:8px 10px;border:1px solid #aebbad;border-radius:8px;resize:vertical}
+input:user-invalid,select:user-invalid,textarea:user-invalid{border-color:#d93025}
 @media(max-width:600px){
  .plan-controls{padding:10px 14px}
  .plan-mode-bar .view-tabs{width:100%}.plan-mode-bar .view-tabs button{flex:1}
- #audit-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ #audit-modal,#import-modal,#day-event-modal{width:100%;max-width:100%;margin:auto 0 0;max-height:calc(100dvh - env(safe-area-inset-top));border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
  .audit-body{padding:14px 16px}
 }
