@@ -20,6 +20,7 @@ import {
  shiftLabel,
  shiftKind,
  isDayStatus,
+ isNonWorkingStatus,
  isActivePerson,
  dayStatuses,
  defaultCreditH,
@@ -42,13 +43,11 @@ const slot=t=>`${days[t.d]} · ${shiftLabel(t)}`;
 function flash(msg){notice.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',6500)}
 function title(h,sub,tag){return `<section class="hero"><div><small>Semana del ${weekMeta(weekStart()).label}</small><h1>${h}</h1><p>${sub}</p></div><div class="ticket">${tag}</div></section>`}
 function attachLightDismiss(dialog){
- if(dialog&&!('closedBy' in HTMLDialogElement.prototype)){
-  dialog.addEventListener('click',e=>{
-   if(e.target!==dialog)return;
-   const r=dialog.getBoundingClientRect();
-   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
-  });
- }
+ if(!dialog||'closedBy' in HTMLDialogElement.prototype)return;
+ const outside=e=>{const r=dialog.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom};
+ let pressedOutside=false;
+ dialog.addEventListener('pointerdown',e=>{pressedOutside=outside(e)});
+ dialog.addEventListener('pointerup',e=>{if(pressedOutside&&outside(e))dialog.close()});
 }
 
 function groupLeaveRequests(requests){
@@ -333,7 +332,7 @@ function halfHours(from,to){const out=[];for(let h=from;h<=to;h+=0.5)out.push([h
 
 // Modal unificado y rápido de celda: soporta turno normal, turno quebrado (2 tramos),
 // estados reales (VACACIONES, CUMPLEAÑOS, PASEO, OFICINA, TEJEDORA, OTRO LOCAL, PENDIENTE) y aplicación a múltiples días en 1 clic.
-function openShiftModal(pid,d,_unusedEditId,startHint){
+function openShiftModal(pid,d,startHint){
  const s=data.state,p=person(pid);if(!p)return;
  const r=ruleOf(s,p.contract),skills=p.skills.length?p.skills:sections(s).map(z=>z.name);
  const dayClasses=s.classes.filter(c=>c.p===pid&&c.d===d).sort((x,y)=>x.a-y.a);
@@ -354,94 +353,137 @@ function openShiftModal(pid,d,_unusedEditId,startHint){
  const s1=dayShifts[0]&&!isDayStatus(dayShifts[0])?dayShifts[0]:{a:11,b:14};
  const s2=dayShifts[1]&&!isDayStatus(dayShifts[1])?dayShifts[1]:{a:15,b:20};
  const defCredit=defaultCreditH(p.contract);
+ const creditOpts=[[defCredit,`${defCredit} h (jornada normal)`],...[0,4,6,8].filter(v=>v!==defCredit).map(v=>[v,v===0?'0 h (sin acreditar)':`${v} h`])];
  const curStatusKind=(firstKind!=='shift'?firstKind:'vacaciones');
  const statusOpts=Object.entries(dayStatuses).filter(([k])=>k!=='shift').map(([k,v])=>[k,v.label]);
  const lockedInit=dayShifts.some(t=>t.locked);
  const noteInit=first?.note||'';
 
- const fixedInfo=dayClasses.length?`<p class="danger">Ocupaciones hoy: ${dayClasses.map(c=>`${safe(commitmentLabel(c))} (${clock(c.a)}–${clock(c.b)})`).join(', ')}</p>`:'';
- const leaveInfo=dayLeaves.length?`<p class="danger">Permiso registrado: ${dayLeaves.map(l=>l.a!=null?`${clock(Number(l.a))}–${clock(Number(l.b))}`:'Todo el día').join(', ')}</p>`:'';
-
- const recentHtml=recents.length?`<div class="quick-chips"><span class="muted">Frecuentes:</span>${recents.map(rc=>`<button type="button" class="soft tpl-chip" data-pick-recent="${rc.a}|${rc.b}|${safe(rc.sec)}|${safe(rc.note)}">${clock(rc.a)}–${clock(rc.b)}${rc.note?' '+safe(rc.note):''}</button>`).join('')}</div>`:'';
+ const constraintBadges=[
+  ...dayClasses.map(c=>`<span class="pill class-tag">Fijo: ${safe(commitmentLabel(c))} ${clock(c.a)}–${clock(c.b)}</span>`),
+  ...dayLeaves.map(l=>`<span class="pill leave-tag">Permiso: ${l.a!=null?`${clock(Number(l.a))}–${clock(Number(l.b))}`:'Todo el día'}</span>`)
+ ];
+ const constraintsHtml=constraintBadges.length?`<div class="modal-constraints">${constraintBadges.join('')}</div>`:'';
 
  modal.innerHTML=`<form id="modal-assign" method="dialog">
-  <h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1>
-  <p class="muted">${contractLabels[p.contract]||p.contract} · Regla: ${r.lengths.join(', ')} h · Lleva ${hours(s,pid)}/${r.maxH} h</p>
-  ${fixedInfo}${leaveInfo}
-  <div class="view-tabs modal-mode-tabs" role="group" aria-label="Tipo de registro">
-   <button type="button" data-cell-mode="single" aria-selected="${initialMode==='single'}">Turno normal</button>
-   <button type="button" data-cell-mode="split" aria-selected="${initialMode==='split'}">Quebrado (2 tramos)</button>
-   <button type="button" data-cell-mode="status" aria-selected="${initialMode==='status'}">Estado / Otro lugar</button>
-  </div>
-  ${recentHtml}
-  <div id="mode-single" ${initialMode==='single'?'':'hidden'}>
-   <div class="filters">
-    <label>Sección<select name="section">${opts(skills.map(x=>[x,x]),first?.sec||skills[0])}</select></label>
-    <label>Entrada<select name="a" autofocus>${opts(halfHours(6,23.5),defaultA)}</select></label>
-    <label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label>
+  <div class="shift-modal-head">
+   <div>
+    <h1 id="shift-modal-title">${safe(p.name)} · ${days[d]}</h1>
+    <p class="muted">${contractLabels[p.contract]||p.contract} · Regla: ${r.lengths.join(', ')} h · Lleva <strong>${hours(s,pid)}/${r.maxH} h</strong></p>
    </div>
-   <div id="modal-templates" class="actions"></div>
-   <div class="filters"><label>Tarea / Nota opcional<input name="note" maxlength="24" value="${safe(noteInit)}" placeholder="Ej. BODEGA, APOYO…"></label></div>
+   <button type="button" class="soft" id="modal-close" aria-label="Cerrar">✕</button>
   </div>
-  <div id="mode-split" ${initialMode==='split'?'':'hidden'}>
-   <div class="quick-chips">
-    <button type="button" class="soft tpl-chip" data-split-preset="11|14|15|20">11–14 / 15–20 (8 h)</button>
-    <button type="button" class="soft tpl-chip" data-split-preset="10|15|16|19">10–15 / 16–19 (8 h)</button>
-    <button type="button" class="soft tpl-chip" data-split-preset="7|11|19|23">07–11 / 19–23 (8 h)</button>
+  <div class="shift-modal-body">
+   ${constraintsHtml}
+   <div class="view-tabs modal-mode-tabs" role="tablist" aria-label="Tipo de registro">
+    <button type="button" role="tab" data-cell-mode="single" aria-selected="${initialMode==='single'}" tabindex="${initialMode==='single'?0:-1}">Turno</button>
+    <button type="button" role="tab" data-cell-mode="split" aria-selected="${initialMode==='split'}" tabindex="${initialMode==='split'?0:-1}">Quebrado</button>
+    <button type="button" role="tab" data-cell-mode="status" aria-selected="${initialMode==='status'}" tabindex="${initialMode==='status'?0:-1}">Estado / Otro</button>
    </div>
-   <div class="filters">
-    <label>Sección<select name="split_sec">${opts(skills.map(x=>[x,x]),first?.sec||skills[0])}</select></label>
-    <label>Tramo 1 · De<select name="s1a">${opts(halfHours(6,23),s1.a)}</select></label>
-    <label>A<select name="s1b">${opts(halfHours(6.5,23.5),s1.b)}</select></label>
-    <label>Tramo 2 · De<select name="s2a">${opts(halfHours(7,23.5),s2.a)}</select></label>
-    <label>A<select name="s2b">${opts(halfHours(7.5,24),s2.b)}</select></label>
+   <div id="mode-single" ${initialMode==='single'?'':'hidden'}>
+    <div id="modal-quick-row" class="quick-chips"></div>
+    <div class="modal-shift-grid">
+     <label>Sección<select name="section">${opts(skills.map(x=>[x,x]),first?.sec||skills[0])}</select></label>
+     <label>Entrada<select name="a" ${initialMode==='single'?'autofocus':''}>${opts(halfHours(6,23.5),defaultA)}</select></label>
+     <label>Salida<select name="b">${opts(halfHours(6.5,24),defaultB)}</select></label>
+     <label class="modal-span-full">Tarea / Nota opcional<input name="note" maxlength="24" value="${safe(noteInit)}" placeholder="Ej. BODEGA, APOYO…"></label>
+    </div>
    </div>
-  </div>
-  <div id="mode-status" ${initialMode==='status'?'':'hidden'}>
-   <div class="filters">
-    <label>Tipo de día<select name="status_kind">${opts(statusOpts,curStatusKind)}</select></label>
-    <label data-status-credit>Horas acreditadas<select name="creditH">${opts([[defCredit,defCredit+' h (jornada normal)'],[0,'0 h (sin acreditar)'],[4,'4 h'],[6,'6 h'],[8,'8 h']],first?.creditH??defCredit)}</select></label>
-    <label>Etiqueta / Código<input name="status_note" maxlength="24" value="${safe(noteInit)}" placeholder="Ej. K14, K189, cita médica…"></label>
+   <div id="mode-split" ${initialMode==='split'?'':'hidden'}>
+    <div class="quick-chips">
+     <button type="button" class="soft tpl-chip" data-split-preset="11|14|15|20">11–14 / 15–20 (8 h)</button>
+     <button type="button" class="soft tpl-chip" data-split-preset="10|15|16|19">10–15 / 16–19 (8 h)</button>
+     <button type="button" class="soft tpl-chip" data-split-preset="7|11|19|23">07–11 / 19–23 (8 h)</button>
+    </div>
+    <div class="modal-split-grid">
+     <label class="modal-span-full">Sección<select name="split_sec">${opts(skills.map(x=>[x,x]),first?.sec||skills[0])}</select></label>
+     <div class="modal-split-pair">
+      <span class="modal-pair-tag">1.er tramo</span>
+      <label>Entrada<select name="s1a" ${initialMode==='split'?'autofocus':''}>${opts(halfHours(6,23),s1.a)}</select></label>
+      <label>Salida<select name="s1b">${opts(halfHours(6.5,23.5),s1.b)}</select></label>
+     </div>
+     <div class="modal-split-pair">
+      <span class="modal-pair-tag">2.º tramo</span>
+      <label>Entrada<select name="s2a">${opts(halfHours(7,23.5),s2.a)}</select></label>
+      <label>Salida<select name="s2b">${opts(halfHours(7.5,24),s2.b)}</select></label>
+     </div>
+    </div>
    </div>
-   <label class="checkbox-inline" id="ext-timed-wrap" ${curStatusKind==='otro_local'?'':'hidden'}><input type="checkbox" name="ext_timed" ${firstKind==='otro_local'&&first&&first.b>first.a?'checked':''}> Definir horario exacto en otro local</label>
-   <div class="filters" id="ext-times" ${firstKind==='otro_local'&&first&&first.b>first.a?'':'hidden'}>
-    <label>Entrada<select name="ext_a">${opts(halfHours(6,23.5),first?.b>first?.a?first.a:12)}</select></label>
-    <label>Salida<select name="ext_b">${opts(halfHours(6.5,24),first?.b>first?.a?first.b:16)}</select></label>
+   <div id="mode-status" ${initialMode==='status'?'':'hidden'}>
+    <div class="quick-chips">
+     <button type="button" class="soft tpl-chip" data-status-pick="vacaciones">VACACIONES</button>
+     <button type="button" class="soft tpl-chip" data-status-pick="cumpleanos">CUMPLEAÑOS</button>
+     <button type="button" class="soft tpl-chip" data-status-pick="paseo">PASEO</button>
+     <button type="button" class="soft tpl-chip" data-status-pick="permiso">PERMISO</button>
+     <button type="button" class="soft tpl-chip" data-status-pick="oficina">OFICINA</button>
+     <button type="button" class="soft tpl-chip" data-status-pick="otro_local|K14">K14</button>
+     <button type="button" class="soft tpl-chip" data-status-pick="pendiente">PENDIENTE</button>
+    </div>
+    <div class="modal-status-grid">
+     <label>Tipo de día<select name="status_kind" ${initialMode==='status'?'autofocus':''}>${opts(statusOpts,curStatusKind)}</select></label>
+     <label data-status-credit>Horas acreditadas<select name="creditH">${opts(creditOpts,first?.creditH??defCredit)}</select></label>
+     <label class="modal-span-full">Etiqueta / Código<input name="status_note" maxlength="24" value="${safe(noteInit)}" placeholder="Ej. K14, K189, cita médica…"></label>
+    </div>
+    <label class="checkbox-inline modal-ext-check" id="ext-timed-wrap" ${curStatusKind==='otro_local'?'':'hidden'}><input type="checkbox" name="ext_timed" ${firstKind==='otro_local'&&first&&first.b>first.a?'checked':''}> Definir horario exacto en otro local</label>
+    <div class="modal-split-pair" id="ext-times" ${firstKind==='otro_local'&&first&&first.b>first.a?'':'hidden'}>
+     <span class="modal-pair-tag">Horario fuera</span>
+     <label>Entrada<select name="ext_a">${opts(halfHours(6,23.5),first?.b>first?.a?first.a:12)}</select></label>
+     <label>Salida<select name="ext_b">${opts(halfHours(6.5,24),first?.b>first?.a?first.b:16)}</select></label>
+    </div>
    </div>
-  </div>
-  <fieldset class="apply-days"><legend>Aplicar a días</legend>${days.map((dn,di)=>`<label class="day-check"><input type="checkbox" name="apply_d" value="${di}" ${di===d?'checked':''}><span>${dn.slice(0,2)}</span></label>`).join('')}</fieldset>
-  <div class="modal-checks">
-   <label class="checkbox-inline"><input type="checkbox" name="locked" ${lockedInit?'checked':''}> 🔒 Fijar con candado (no mover al reacomodar)</label>
-  </div>
-  <p id="modal-status" role="status"></p>
-  <div class="actions">
-   <button type="submit">Guardar</button>
-   ${dayShifts.length?'<button type="button" class="soft danger" id="modal-libre">Dejar LIBRE</button>':''}
-   <button type="button" class="soft" id="modal-cancel">Cancelar</button>
+   <fieldset class="apply-days">
+    <legend>Aplicar a días</legend>
+    <div class="apply-days-tools">
+     <button type="button" class="soft" data-days-pick="only">Solo ${days[d].slice(0,3)}</button>
+     <button type="button" class="soft" data-days-pick="weekdays">L–V</button>
+     <button type="button" class="soft" data-days-pick="all">Todos</button>
+    </div>
+    <div class="apply-days-row">${days.map((dn,di)=>`<label class="day-check" title="${dn}"><input type="checkbox" name="apply_d" value="${di}" ${di===d?'checked':''}><span>${dn.slice(0,2)}</span></label>`).join('')}</div>
+   </fieldset>
+   <div class="modal-checks">
+    <label class="checkbox-inline"><input type="checkbox" name="locked" ${lockedInit?'checked':''}> 🔒 Fijar con candado (no mover al reacomodar)</label>
+   </div>
+   <p id="modal-status" role="status" aria-live="polite"></p>
+   <div class="actions modal-actions">
+    <button type="submit">Guardar</button>
+    <button type="button" class="soft danger" id="modal-libre">Dejar LIBRE</button>
+    <button type="button" class="soft" id="modal-cancel">Cancelar</button>
+   </div>
   </div>
  </form>`;
 
- const form=modal.querySelector('#modal-assign'),statusEl=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]'),tplBox=modal.querySelector('#modal-templates');
+ const form=modal.querySelector('#modal-assign'),statusEl=modal.querySelector('#modal-status'),submit=form.querySelector('button[type="submit"]'),libreBtn=form.querySelector('#modal-libre'),quickBox=modal.querySelector('#modal-quick-row');
  let curMode=initialMode;
 
  function switchMode(m){
   curMode=m;
-  form.querySelectorAll('[data-cell-mode]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.cellMode===m)));
+  form.querySelectorAll('[data-cell-mode]').forEach(b=>{const sel=b.dataset.cellMode===m;b.setAttribute('aria-selected',String(sel));b.tabIndex=sel?0:-1});
   form.querySelector('#mode-single').hidden=m!=='single';
   form.querySelector('#mode-split').hidden=m!=='split';
   form.querySelector('#mode-status').hidden=m!=='status';
   validate();
  }
 
- function renderTemplates(){
-  const secObj=sections(s).find(z=>z.name===form.section.value);
-  const tpls=sectionTemplates(secObj);
-  tplBox.innerHTML=tpls.length
-   ?tpls.map(tp=>`<button type="button" class="soft tpl-chip" data-tpl-pick="${tp.a}|${tp.b}">${safe(tp.name)} (${clock(tp.a)}–${clock(tp.b)})</button>`).join('')
-   :'';
-  tplBox.querySelectorAll('[data-tpl-pick]').forEach(btn=>btn.onclick=()=>{
-   const [ta,tb]=btn.dataset.tplPick.split('|').map(Number);
-   form.a.value=ta;form.b.value=tb;validate();
+ function renderQuickChips(){
+  const secName=form.section.value,secObj=sections(s).find(z=>z.name===secName);
+  const combined=[];
+  const seen=new Set();
+  for(const tp of sectionTemplates(secObj)){
+   const k=`${tp.a}|${tp.b}|${secName}|`;
+   if(!seen.has(k)){seen.add(k);combined.push({a:tp.a,b:tp.b,sec:secName,note:'',label:`${tp.name} (${clock(tp.a)}–${clock(tp.b)})`})}
+  }
+  for(const rc of recents){
+   const k=`${rc.a}|${rc.b}|${rc.sec}|${rc.note||''}`;
+   if(!seen.has(k)){seen.add(k);combined.push({a:rc.a,b:rc.b,sec:rc.sec,note:rc.note||'',label:`${clock(rc.a)}–${clock(rc.b)}${rc.note?' '+rc.note:rc.sec!==secName?' · '+rc.sec:''}`})}
+  }
+  const chips=combined.slice(0,6);
+  quickBox.hidden=!chips.length;
+  quickBox.innerHTML=chips.length?`<span class="muted">Atajos:</span>`+chips.map((c,i)=>`<button type="button" class="soft tpl-chip" data-quick-idx="${i}">${safe(c.label)}</button>`).join(''):'';
+  quickBox.querySelectorAll('[data-quick-idx]').forEach(btn=>btn.onclick=()=>{
+   const c=chips[Number(btn.dataset.quickIdx)];
+   if(skills.includes(c.sec))form.section.value=c.sec;
+   form.a.value=c.a;form.b.value=c.b;form.note.value=c.note||'';
+   validate();
   });
  }
 
@@ -471,13 +513,16 @@ function openShiftModal(pid,d,_unusedEditId,startHint){
  }
 
  function validate(){
-  renderTemplates();
+  renderQuickChips();
   const isOtro=form.status_kind.value==='otro_local';
   form.querySelector('#ext-timed-wrap').hidden=!isOtro;
   form.querySelector('#ext-times').hidden=!(isOtro&&form.ext_timed.checked);
   form.querySelector('[data-status-credit]').hidden=form.status_kind.value==='pendiente'||(isOtro&&form.ext_timed.checked);
 
   const selectedDays=[...form.querySelectorAll('[name=apply_d]:checked')].map(el=>Number(el.value));
+  const hasShiftsOnSelected=selectedDays.some(di=>s.shifts.some(t=>t.p===pid&&t.d===di));
+  libreBtn.hidden=!hasShiftsOnSelected;
+
   const items=buildItems();
   let err='';const warns=[];
 
@@ -493,12 +538,10 @@ function openShiftModal(pid,d,_unusedEditId,startHint){
   if(!err){
    const candShifts=s.shifts.filter(t=>!(t.p===pid&&selectedDays.includes(t.d)));
    const newShifts=selectedDays.flatMap(di=>items.map((it,idx)=>({id:`new-${di}-${idx}`,p:pid,sec:it.section,d:di,...it})));
-   const afterTotalH=[...candShifts.filter(t=>t.p===pid),...newShifts].reduce((sum,t)=>{
-    if(t.b>t.a)return sum+(t.b-t.a);
-    const k=shiftKind(t);
-    return sum+(dayStatuses[k]?.credited?(t.creditH!=null?Number(t.creditH):defCredit):0);
-   },0);
-   const afterDays=new Set([...candShifts.filter(t=>t.p===pid),...newShifts].map(t=>t.d)).size;
+   const afterState={...s,shifts:[...candShifts,...newShifts]};
+   const afterAll=afterState.shifts.filter(t=>t.p===pid);
+   const afterTotalH=hours(afterState,pid);
+   const afterDays=new Set(afterAll.filter(t=>!isNonWorkingStatus(t)).map(t=>t.d)).size;
 
    for(const di of selectedDays){
     for(const it of items){
@@ -513,29 +556,34 @@ function openShiftModal(pid,d,_unusedEditId,startHint){
    }
    if(!err){
     if(afterTotalH>r.maxH)warns.push(`Total semana: ${afterTotalH}/${r.maxH} h (+${afterTotalH-r.maxH} h extra).`);
-    if(afterDays>r.maxD)warns.push(`Supera días máximos (${afterDays}/${r.maxD}).`);
+    if(afterDays>r.maxD)warns.push(`Supera días trabajados (${afterDays}/${r.maxD}).`);
     if(curMode==='single'){
      const dur=items[0].b-items[0].a;
      if(!r.lengths.includes(dur))warns.push(`Duración (${dur} h) fuera de regla (${r.lengths.join(', ')} h).`);
     }else if(curMode==='split'){
-     const tot=(items[0].b-items[0].a)+(items[1].b-items[1].a);
+     const d1=items[0].b-items[0].a,d2=items[1].b-items[1].a,tot=d1+d2;
      if(!r.lengths.includes(tot))warns.push(`Total del día (${tot} h) fuera de regla (${r.lengths.join(', ')} h).`);
     }
    }
   }
 
   if(err){
-   statusEl.textContent=err;statusEl.className='danger';
+   statusEl.textContent=err;statusEl.className='modal-status-box is-error';
    submit.textContent='Guardar';submit.className='';
   }else if(warns.length){
    statusEl.innerHTML=[...new Set(warns)].map(w=>`<div>⚠ ${safe(w)}</div>`).join('');
-   statusEl.className='modal-alert';
+   statusEl.className='modal-status-box modal-alert';
    submit.textContent=selectedDays.length>1?`Guardar (${selectedDays.length} días) con alerta`:'Guardar con alerta';
    submit.className='warn-btn';
   }else{
-   const durTxt=curMode==='single'?(items[0].b-items[0].a)+' h':curMode==='split'?((items[0].b-items[0].a)+(items[1].b-items[1].a))+' h quebrado':(dayStatuses[items[0].kind]?.label||'Estado');
+   let durTxt='';
+   if(curMode==='single')durTxt=`${items[0].b-items[0].a} h`;
+   else if(curMode==='split'){
+    const d1=items[0].b-items[0].a,d2=items[1].b-items[1].a,gapH=Math.max(0,items[1].a-items[0].b);
+    durTxt=`${d1}+${d2} = ${d1+d2} h quebrado${gapH?` (${gapH} h corte)`:''}`;
+   }else durTxt=dayStatuses[items[0].kind]?.label||'Estado';
    statusEl.textContent=`${durTxt} · Listo para ${selectedDays.length} día${selectedDays.length===1?'':'s'}`;
-   statusEl.className='muted';
+   statusEl.className='modal-status-box is-ok';
    submit.textContent=selectedDays.length>1?`Guardar en ${selectedDays.length} días`:'Guardar';
    submit.className='';
   }
@@ -543,27 +591,43 @@ function openShiftModal(pid,d,_unusedEditId,startHint){
  }
 
  form.querySelectorAll('[data-cell-mode]').forEach(b=>b.onclick=()=>switchMode(b.dataset.cellMode));
- form.querySelectorAll('[data-pick-recent]').forEach(b=>b.onclick=()=>{
-  const [ra,rb,rs,rn]=b.dataset.pickRecent.split('|');
-  switchMode('single');
-  form.section.value=skills.includes(rs)?rs:skills[0];
-  form.a.value=Number(ra);form.b.value=Number(rb);form.note.value=rn||'';
-  validate();
- });
+ form.querySelector('.modal-mode-tabs').onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const order=['single','split','status'],idx=order.indexOf(curMode);
+  const next=e.key==='Home'?0:e.key==='End'?2:(idx+(e.key==='ArrowRight'?1:-1)+3)%3;
+  switchMode(order[next]);
+  form.querySelector(`[data-cell-mode="${order[next]}"]`)?.focus();
+ };
  form.querySelectorAll('[data-split-preset]').forEach(b=>b.onclick=()=>{
   const [a1,b1,a2,b2]=b.dataset.splitPreset.split('|').map(Number);
   switchMode('split');
   form.s1a.value=a1;form.s1b.value=b1;form.s2a.value=a2;form.s2b.value=b2;
   validate();
  });
+ form.querySelectorAll('[data-status-pick]').forEach(b=>b.onclick=()=>{
+  const [kind,note='']=b.dataset.statusPick.split('|');
+  form.status_kind.value=kind;
+  form.status_note.value=note;
+  validate();
+ });
+ form.querySelectorAll('[data-days-pick]').forEach(b=>b.onclick=()=>{
+  const mode=b.dataset.daysPick;
+  form.querySelectorAll('[name=apply_d]').forEach(cb=>{
+   const di=Number(cb.value);
+   cb.checked=mode==='all'?true:mode==='weekdays'?di<5:di===d;
+  });
+  validate();
+ });
  form.onchange=validate;
+ modal.querySelector('#modal-close').onclick=()=>modal.close();
  modal.querySelector('#modal-cancel').onclick=()=>modal.close();
- modal.querySelector('#modal-libre')?.addEventListener('click',async()=>{
+ modal.querySelector('#modal-libre').onclick=async()=>{
   const selectedDays=[...form.querySelectorAll('[name=apply_d]:checked')].map(el=>Number(el.value));
   if(!selectedDays.length)return;
   modal.close();
   await save('set_person_days',{person:pid,days:selectedDays,items:[]});
- });
+ };
  form.onsubmit=async e=>{
   e.preventDefault();validate();if(submit.disabled)return;
   const selectedDays=[...form.querySelectorAll('[name=apply_d]:checked')].map(el=>Number(el.value));
@@ -574,6 +638,7 @@ function openShiftModal(pid,d,_unusedEditId,startHint){
  validate();
  if(!modal.open)modal.showModal();
 }
+modal.addEventListener('close',()=>{modal.returnValue=''});
 attachLightDismiss(modal);
 
 // Modal para Evento Global del día (PASEO / limpieza masiva)
@@ -910,7 +975,7 @@ app.onclick=e=>{
  if(b.dataset.pickSection!==undefined){sectionId=b.dataset.pickSection||'__new__';render();return}
  if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
- if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),undefined,h!==undefined?Number(h):undefined);return}
+ if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),h!==undefined?Number(h):undefined);return}
  if(b.dataset.tab){proposal=null;tab=b.dataset.tab;render();if(tab==='Coberturas')save('read');return}
  const op=b.dataset.op,id=b.dataset.id;if(!op)return;
 
