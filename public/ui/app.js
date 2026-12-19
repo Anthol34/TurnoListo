@@ -28,7 +28,7 @@ import {
 import {openRoom,action,weekStart,hasSession,currentAccount} from '../data/room.js';
 
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),modal=document.querySelector('#shift-modal');
-let proposal=null,rosterArea='',payrollView='week',showArchived=false;
+let proposal=null,rosterArea='',payrollView='week',configView='sections',showArchived=false;
 let sectionId='';
 let data,tab='Nómina',day=4,busy=false,timer;
 const safe=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
@@ -166,10 +166,33 @@ function rules(){
  const extraH=Number(data.state.exceptionMaxExtraH??4);
  const extraD=Boolean(data.state.exceptionAllowExtraDay);
  const extraLen=data.state.exceptionAllowLength!==false;
- return `<details class="panel advanced-box"><summary>Reglas de jornada y ajustes avanzados del motor (Margen ${buf*60} min · Tope excepción +${extraH} h)</summary><div class="advanced-inner">`+
-  `<form id="class-buffer-form" class="panel"><h3>Comportamiento del motor inteligente</h3><div class="filters"><label>Margen frente a clases / otro trabajo<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label><label>Tope de horas extra (Nivel 3)<select name="exceptionMaxExtraH">${[[0,'0 h (sin horas extra)'],[2,'+2 h con alerta'],[4,'+4 h con alerta (recomendado · ej. 24 h en 50%)'],[6,'+6 h con alerta'],[8,'+8 h con alerta'],[12,'+12 h con alerta']].map(([v,l])=>`<option value="${v}" ${extraH===v?'selected':''}>${l}</option>`).join('')}</select></label></div><div class="filters"><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowLength" ${extraLen?'checked':''}> Permitir duraciones flexibles (3 a 10 h, incl. 4.5 h) en Nivel 3</label><label class="checkbox-inline"><input type="checkbox" name="exceptionAllowExtraDay" ${extraD?'checked':''}> Permitir +1 día adicional como último recurso en Nivel 3</label></div><button>Guardar ajustes del motor</button></form>`+
-  contractOrder.map(key=>{const r=ruleOf(data.state,key);return `<form class="panel" data-rule="${key}"><h3>${contractLabels[key]}</h3><div class="filters">${[['minH','Horas mínimas'],['maxH','Horas máximas'],['minD','Días mínimos'],['maxD','Días máximos']].map(([k,l])=>`<label>${l}<input type="number" min="${k==='minH'?0:1}" max="${k.endsWith('D')?7:80}" name="${k}" value="${r[k]}" required></label>`).join('')}<label>Duraciones por turno (ej. 4, 4.5, 5, 6, 8)<input name="lengths" value="${r.lengths.join(', ')}" required></label></div><button>Guardar ${contractLabels[key]}</button></form>`}).join('')+
-  '</div></details>';
+ return `<div class="cfg-rules-wrap">`+
+  `<form id="class-buffer-form" class="panel cfg-engine-form">`+
+   `<div class="line cfg-card-head"><div><h2>Comportamiento del motor inteligente</h2><p class="muted">Ajusta los márgenes ante clases/trabajos y el alcance de excepciones de Nivel 3.</p></div><button type="submit">Guardar ajustes del motor</button></div>`+
+   `<div class="cfg-engine-grid">`+
+    `<label>Margen frente a clases / otro trabajo<select name="classBuffer"><option value="0" ${buf===0?'selected':''}>Sin margen (0 min)</option><option value="0.5" ${buf===0.5?'selected':''}>30 min (recomendado)</option><option value="1" ${buf===1?'selected':''}>60 min</option></select></label>`+
+    `<label>Tope de horas extra (Nivel 3)<select name="exceptionMaxExtraH">${[[0,'0 h (sin horas extra)'],[2,'+2 h con alerta'],[4,'+4 h con alerta (recomendado · ej. 24 h en 50%)'],[6,'+6 h con alerta'],[8,'+8 h con alerta'],[12,'+12 h con alerta']].map(([v,l])=>`<option value="${v}" ${extraH===v?'selected':''}>${l}</option>`).join('')}</select></label>`+
+    `<label class="checkbox-inline"><input type="checkbox" name="exceptionAllowLength" ${extraLen?'checked':''}> Permitir duraciones flexibles (3 a 10 h, incl. 4.5 h) en Nivel 3</label>`+
+    `<label class="checkbox-inline"><input type="checkbox" name="exceptionAllowExtraDay" ${extraD?'checked':''}> Permitir +1 día adicional como último recurso en Nivel 3</label>`+
+   `</div>`+
+  `</form>`+
+  `<div class="cfg-rules-grid">`+
+   contractOrder.map(key=>{
+    const r=ruleOf(data.state,key);
+    return `<form class="panel cfg-rule-card" data-rule="${key}">`+
+     `<h3>${contractLabels[key]}</h3>`+
+     `<div class="cfg-rule-fields">`+
+      `<label>Horas mínimas<input type="number" min="0" max="80" name="minH" value="${r.minH}" required></label>`+
+      `<label>Horas máximas<input type="number" min="1" max="80" name="maxH" value="${r.maxH}" required></label>`+
+      `<label>Días mínimos<input type="number" min="1" max="7" name="minD" value="${r.minD}" required></label>`+
+      `<label>Días máximos<input type="number" min="1" max="7" name="maxD" value="${r.maxD}" required></label>`+
+      `<label class="cfg-span-full">Duraciones permitidas (h)<input name="lengths" value="${r.lengths.join(', ')}" placeholder="4, 4.5, 5, 6, 8" required></label>`+
+     `</div>`+
+     `<div class="actions"><button type="submit">Guardar ${contractLabels[key]}</button></div>`+
+    `</form>`;
+   }).join('')+
+  `</div>`+
+ `</div>`;
 }
 
 function payroll(){
@@ -178,9 +201,18 @@ function payroll(){
 }
 
 function configuration(){
- return title('Configuración','Aprende la dotación desde una semana armada, usa plantillas del local o ajusta detalles avanzados.','Local')+
-  (currentAccount()?.role==='admin'?'<section class="panel"><div class="line"><div><h2>Usuarios encargados</h2><p class="muted">Crea cuentas y administra sus accesos al local.</p></div>'+button('manage-users','Gestionar usuarios','',true)+'</div></section>':'')+
-  sectionForm(data.state,sectionId)+rules();
+ const quick=configView==='sections'
+  ?'<button type="button" data-op="learn-sections">✨ Aprender de esta semana</button><button type="button" class="soft" data-op="apply-kfc-presets">Cargar base KFC</button>'
+  :'';
+ const adminBtn=currentAccount()?.role==='admin'?button('manage-users','Usuarios encargados','',true):'';
+ return '<div class="cfg-toolbar">'+
+  '<div role="tablist" class="view-tabs" aria-label="Secciones de Configuración">'+
+   '<button type="button" role="tab" id="cfg-sections-tab" data-cfg-view="sections" aria-controls="config-panel" aria-selected="'+(configView==='sections')+'" tabindex="'+(configView==='sections'?0:-1)+'">Secciones y dotación</button>'+
+   '<button type="button" role="tab" id="cfg-rules-tab" data-cfg-view="rules" aria-controls="config-panel" aria-selected="'+(configView==='rules')+'" tabindex="'+(configView==='rules'?0:-1)+'">Reglas y motor</button>'+
+  '</div>'+
+  (quick||adminBtn?`<div class="actions">${quick}${adminBtn}</div>`:'')+
+ '</div>'+
+ '<div id="config-panel" role="tabpanel" aria-labelledby="cfg-'+configView+'-tab">'+(configView==='sections'?sectionForm(data.state,sectionId):rules())+'</div>';
 }
 
 function openProfile(id,opener,initialTab='data'){
@@ -874,6 +906,8 @@ app.onclick=e=>{
   return save('reorder_people',{order:ids});
  }
  if(b.dataset.payrollView){payrollView=b.dataset.payrollView;render();app.querySelector('[data-payroll-view="'+payrollView+'"]')?.focus();return}
+ if(b.dataset.cfgView){configView=b.dataset.cfgView;render();app.querySelector('[data-cfg-view="'+configView+'"]')?.focus();return}
+ if(b.dataset.pickSection!==undefined){sectionId=b.dataset.pickSection||'__new__';render();return}
  if(b.dataset.pickDay!==undefined){day=Number(b.dataset.pickDay);render();return}
  if(b.dataset.swatch){const inp=document.querySelector('#section [name=color]');if(inp)inp.value=b.dataset.swatch;document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw===b));return}
  if(b.dataset.cell){const [pid,d,h]=b.dataset.cell.split('|');openShiftModal(pid,Number(d),undefined,h!==undefined?Number(h):undefined);return}
@@ -883,9 +917,11 @@ app.onclick=e=>{
  if(op==='learn-sections'){
   if(!data.state.shifts.length){flash('Primero carga o arma una semana para aprender la dotación.');return}
   const learned=inferSectionsFromWeek(data.state,sections(data.state));
+  if(sectionId==='__new__')sectionId='';
   return save('batch_sections',{sections:learned});
  }
  if(op==='apply-kfc-presets'){
+  sectionId='';
   return save('batch_sections',{sections:kfcSectionPresets});
  }
  if(op==='add-section-slot'){
@@ -957,19 +993,26 @@ app.onchange=e=>{
  if(e.target.id==='split-weekend-toggle'){
   const wk=app.querySelector('#section [data-slot-group="weekend"]');
   const lg=app.querySelector('#weekday-slots-legend');
+  const splitBox=app.querySelector('#cfg-slots-split');
   if(wk)wk.hidden=!e.target.checked;
-  if(lg)lg.textContent=e.target.checked?'Horario y mínimo entre semana (Lun–Jue)':'Horario de cobertura y personas mínimas';
+  if(splitBox)splitBox.setAttribute('data-split',String(e.target.checked));
+  if(lg)lg.textContent=e.target.checked?'Entre semana (Lun–Jue)':'Horario y mínimo diario';
   return;
  }
  if(e.target.matches('#section [name=color]')){document.querySelectorAll('.swatch').forEach(sw=>sw.setAttribute('aria-pressed',sw.dataset.swatch===e.target.value));return}
  if(e.target.id==='roster-area'){rosterArea=e.target.value;render();app.querySelector('#roster-area')?.focus();return}
- if(e.target.id==='section-picker'){sectionId=e.target.value;render();return}
  if(e.target.id==='day'){day=Number(e.target.value);render()}
 };
 
 app.addEventListener('keydown',e=>{
- const current=e.target.closest('[data-payroll-view]');if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
- e.preventDefault();payrollView=e.key==='Home'?'week':e.key==='End'?'day':payrollView==='week'?'day':'week';render();app.querySelector('[data-payroll-view="'+payrollView+'"]').focus();
+ const pTab=e.target.closest('[data-payroll-view]');
+ if(pTab&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+  e.preventDefault();payrollView=e.key==='Home'?'week':e.key==='End'?'day':payrollView==='week'?'day':'week';render();app.querySelector('[data-payroll-view="'+payrollView+'"]')?.focus();return;
+ }
+ const cTab=e.target.closest('[data-cfg-view]');
+ if(cTab&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+  e.preventDefault();configView=e.key==='Home'?'sections':e.key==='End'?'rules':configView==='sections'?'rules':'sections';render();app.querySelector('[data-cfg-view="'+configView+'"]')?.focus();
+ }
 });
 
 app.onsubmit=async e=>{
@@ -985,8 +1028,10 @@ app.onsubmit=async e=>{
    const templates=[...f.querySelectorAll('#template-rows .template-row')].map(r=>({name:r.querySelector('[name=tpl_name]').value.trim(),a:Number(r.querySelector('[name=tpl_a]').value),b:Number(r.querySelector('[name=tpl_b]').value)}));
    if(templates.some(tp=>!tp.name||tp.b<=tp.a))throw Error('Revisa que cada plantilla de turno tenga nombre y salida posterior a la entrada.');
    const allSlots=[...slots,...weekendSlots];
-   return save('section',{
-    name:fields.name,
+   const prevSection=sectionId,targetSection=fields.name.trim();
+   sectionId=targetSection;
+   const ok=await save('section',{
+    name:targetSection,
     relay:fields.relay==='1',
     slots,
     weekendSlots,
@@ -997,6 +1042,8 @@ app.onsubmit=async e=>{
     days:form.getAll('days').map(Number),
     color:fields.color
    });
+   if(!ok){sectionId=prevSection;render()}
+   return ok;
   }
   if(f.id==='class-buffer-form')return save('settings',{
    classBuffer:Number(fields.classBuffer),
