@@ -1,6 +1,7 @@
 import {
  days,
  clock,
+ shortClock,
  hours,
  overlaps,
  blocksCommitment,
@@ -315,33 +316,53 @@ export function dayTimeline(s,day,area='',startIso='2026-12-07'){
 
 export function classGrid(blocks){
  const indexed=blocks.map((b,i)=>({...b,i}));
- const minH=Math.max(0,Math.min(7,...indexed.map(b=>Math.floor(b.a))));
+ const fullDays=indexed.filter(b=>Number(b.a)<=0&&Number(b.b)>=24);
+ const fullDaySet=new Set(fullDays.map(b=>b.d));
+ const timed=indexed.filter(b=>!(Number(b.a)<=0&&Number(b.b)>=24));
+ const minH=Math.max(0,Math.min(7,...timed.map(b=>Math.floor(b.a))));
  const maxH=24;
  const shortDays=['Lu','Ma','Mi','Ju','Vi','Sá','Do'];
  const skip=Array(7).fill(0),placed=new Set(),rows=[];
+
+ if(fullDays.length){
+  const allTds=[];
+  for(let d=0;d<7;d++){
+   const fd=fullDays.find(b=>!placed.has(b.i)&&b.d===d);
+   if(fd){
+    placed.add(fd.i);
+    const kind=fd.kind||'unavailable',tag=commitmentLabel(fd);
+    allTds.push(`<td class="class-block class-allday kind-${esc(kind)}"><div class="class-item"><span title="${esc(tag)} · Todo el día"><strong>${esc(tag)}</strong></span><button type="button" class="class-del" data-op="remove-class" data-id="${fd.i}" aria-label="Quitar ${esc(tag)} ${days[d]}" title="Quitar">×</button></div></td>`);
+   }else{
+    allTds.push('<td class="class-off class-allday-off"></td>');
+   }
+  }
+  rows.push(`<tr class="class-allday-row"><th title="Todo el día">Todo día</th>${allTds.join('')}</tr>`);
+ }
+
  for(let h=minH;h<maxH;h+=1){
   const tds=[];
   for(let d=0;d<7;d++){
    if(skip[d]>0){skip[d]--;continue}
-   const match=indexed.find(b=>!placed.has(b.i)&&b.d===d&&Math.floor(b.a)===h);
+   const match=timed.find(b=>!placed.has(b.i)&&b.d===d&&Math.floor(b.a)===h);
    if(match){
     placed.add(match.i);
     let span=Math.max(1,Math.ceil(Math.min(maxH,match.b))-h);
-    const next=indexed.find(b=>!placed.has(b.i)&&b.d===d&&Math.floor(b.a)>h);
+    const next=timed.find(b=>!placed.has(b.i)&&b.d===d&&Math.floor(b.a)>h);
     if(next)span=Math.min(span,Math.max(1,Math.floor(next.a)-h));
     skip[d]=span-1;
-    const kind=match.kind||'class';
-    const tag=commitmentLabel(match);
-    tds.push(`<td rowspan="${span}" class="class-block kind-${esc(kind)}"><div class="class-item"><span><strong>${esc(tag)}</strong><br>${clock(match.a)} - ${clock(match.b)}</span><button type="button" class="class-del" data-op="remove-class" data-id="${match.i}" aria-label="Quitar ${esc(tag)} ${days[d]} ${clock(match.a)}–${clock(match.b)}" title="Quitar">×</button></div></td>`);
+    const kind=match.kind||'class',tag=commitmentLabel(match);
+    const shortSpan=`${shortClock(match.a)}–${shortClock(match.b)}`;
+    tds.push(`<td rowspan="${span}" class="class-block kind-${esc(kind)}"><div class="class-item"><span title="${esc(tag)}: ${clock(match.a)}–${clock(match.b)}"><strong>${esc(tag)}</strong> <small>${shortSpan}</small></span><button type="button" class="class-del" data-op="remove-class" data-id="${match.i}" aria-label="Quitar ${esc(tag)} ${days[d]} ${clock(match.a)}–${clock(match.b)}" title="Quitar">×</button></div></td>`);
    }else{
-    tds.push(`<td class="class-off"><button type="button" class="cell-btn class-empty" data-class-slot="${d}|${h}" aria-label="Elegir ${days[d]} ${clock(h)} - ${clock(h+1)}"></button></td>`);
+    const blockedCls=fullDaySet.has(d)?' class-day-blocked':'';
+    tds.push(`<td class="class-off${blockedCls}"><button type="button" class="cell-btn class-empty" data-class-slot="${d}|${h}" aria-label="Elegir ${days[d]} ${clock(h)} - ${clock(h+1)}" title="${days[d].slice(0,3)} ${clock(h)}–${clock(h+1)}"></button></td>`);
    }
   }
-  rows.push(`<tr><th>${clock(h)} - ${clock(h+1)}</th>${tds.join('')}</tr>`);
+  rows.push(`<tr><th title="${clock(h)} – ${clock(h+1)}">${String(h).padStart(2,'0')}–${String(h+1).padStart(2,'0')}</th>${tds.join('')}</tr>`);
  }
  const extra=indexed.filter(b=>!placed.has(b.i));
- const extraHtml=extra.length?`<div class="legend">${extra.map(b=>`<span class="pill warm">${days[b.d].slice(0,3)} ${esc(commitmentLabel(b))} ${clock(b.a)} - ${clock(b.b)} <button type="button" class="class-del" data-op="remove-class" data-id="${b.i}" aria-label="Quitar">×</button></span>`).join('')}</div>`:'';
- return `<div class="scrollgrid classgrid" tabindex="0" role="region" aria-label="Ocupaciones fijas semanales"><table><thead><tr><th></th>${shortDays.map(d=>`<th>${d}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${extraHtml}`;
+ const extraHtml=extra.length?`<div class="legend">${extra.map(b=>`<span class="pill warm">${days[b.d].slice(0,3)} ${esc(commitmentLabel(b))} ${shortClock(b.a)}–${shortClock(b.b)} <button type="button" class="class-del" data-op="remove-class" data-id="${b.i}" aria-label="Quitar">×</button></span>`).join('')}</div>`:'';
+ return `<div class="scrollgrid classgrid" tabindex="0" role="region" aria-label="Ocupaciones fijas semanales"><table><thead><tr><th>Hora</th>${shortDays.map(d=>`<th>${d}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${extraHtml}`;
 }
 
 export function staffingWorkers(s,section,day,a,b){

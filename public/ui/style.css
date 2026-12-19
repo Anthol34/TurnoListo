@@ -1293,9 +1293,12 @@ body.worker-view #mobile-menu-toggle{display:none}
 #profile-body{overflow:auto;overscroll-behavior:contain;flex:0 1 auto;min-height:0;padding:18px 22px 22px}
 #profile-data>.panel{border:0;padding:0;margin:0;background:transparent}
 #employee-profile h3{font-size:1.08rem;margin:0 0 12px}
-#employee-profile .classgrid{max-height:410px}
-#employee-profile #block{margin:12px 0}
-#employee-profile button,#employee-profile select,#employee-profile input:not([type=checkbox]){min-height:44px}
+#employee-profile .classgrid{max-height:440px}
+#employee-profile #block{margin:0}
+#employee-profile button:not(.cell-btn):not(.class-del),#employee-profile select,#employee-profile input:not([type=checkbox]){min-height:36px}
+@media(pointer:coarse),(max-width:600px){
+ #employee-profile button:not(.cell-btn):not(.class-del),#employee-profile select,#employee-profile input:not([type=checkbox]){min-height:44px}
+}
 #employee-profile .profile-share{border-top:1px solid #d6e0d3;padding-top:18px;margin-top:20px}
 #employee-profile #employee-pin-form{max-width:520px}
 #employee-profile .checkbox-line{display:flex;align-items:center;gap:8px}
@@ -1457,6 +1460,43 @@ input:user-invalid,select:user-invalid,textarea:user-invalid{border-color:#d9302
 }
 @media(min-width:1120px){
  .cfg-slots-split[data-split="true"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* Vista compacta de Ocupaciones en Ficha */
+.occ-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.occ-head h3{margin:0}
+.occ-head .preset-bar{margin:0;gap:5px}
+.occ-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+.occ-grid-col{min-width:0}
+.occ-block-form{padding:10px 12px!important;display:grid;gap:8px;align-content:start}
+.occ-block-form h4{margin:0;font-size:.9rem}
+.occ-block-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+.occ-block-fields input,.occ-block-fields select{width:100%}
+.occ-span-full{grid-column:1 / -1}
+.occ-imports{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+.occ-imports>.class-import{margin:0;padding:6px 10px}
+.occ-imports>.class-import[open]{grid-column:1 / -1;padding:10px 12px}
+#employee-profile .classgrid{margin-bottom:0}
+#employee-profile .classgrid th:first-child:not(.group){width:46px;font-size:.68rem;padding:2px 3px}
+#employee-profile .classgrid td,#employee-profile .classgrid th{padding:1px 3px;font-size:.7rem;line-height:1.12}
+#employee-profile .classgrid .class-empty{min-block-size:18px;padding:0}
+#employee-profile .classgrid .class-block{padding:2px 4px}
+#employee-profile .classgrid .class-item{gap:3px;font-size:.68rem;line-height:1.12}
+#employee-profile .classgrid .class-item small{font-weight:600;opacity:.88;white-space:nowrap}
+#employee-profile .classgrid .class-allday-row th{background:#edf2e7;color:#183e38;font-weight:700}
+#employee-profile .classgrid .class-allday-off{background:#fafbf8}
+#employee-profile .classgrid .class-day-blocked{background:#f1f5f9;opacity:.65}
+@media(min-width:601px){
+ #employee-profile .classgrid table{min-width:480px}
+ #employee-profile .occ-head .preset-bar button{padding:5px 9px;font-size:.78rem;min-height:32px}
+}
+@media(pointer:coarse),(max-width:600px){
+ #employee-profile button:not(.cell-btn):not(.class-del),#employee-profile select,#employee-profile input:not([type=checkbox]){min-height:44px}
+}
+@media(min-width:680px){
+ .occ-imports{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:860px){
+ .occ-layout{grid-template-columns:minmax(0,1fr) 295px;gap:12px}
 }
 @media(max-width:600px){
  .plan-controls{padding:10px 14px}
